@@ -1,0 +1,37 @@
+# ROS 2 Jazzy + PyTorch sobre la imagen del curso (Ubuntu 24.04 + ROS 2 Jazzy + rko_lio).
+#   GPU NVIDIA (por defecto): PyTorch con CUDA. Sin GPU: --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu
+# Necesita la imagen del curso (aporta ROS 2 Jazzy, rko_lio, Xvfb y x11vnc).
+ARG BASE=robotica_inteligente_grado:latest
+FROM ${BASE}
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
+
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3-pip python3-scipy python3-numpy python3-opencv python3-yaml \
+        ros-jazzy-rviz2 ros-jazzy-tf2-ros ros-jazzy-rqt-image-view \
+    && rm -rf /var/lib/apt/lists/*
+
+# PyTorch (CUDA o CPU según TORCH_INDEX) + transformers (SegFormer, SAM, Grounding DINO) + ultralytics (YOLO11, SAM 2).
+# numpy<2: OpenCV y SciPy del sistema están compilados contra NumPy 1.
+RUN pip3 install --no-cache-dir --break-system-packages "numpy<2" torch torchvision --index-url ${TORCH_INDEX} \
+    && pip3 install --no-cache-dir --break-system-packages --ignore-installed filelock "numpy<2" transformers pillow \
+    && pip3 install --no-cache-dir --break-system-packages "numpy<2" ultralytics-thop psutil polars requests tqdm matplotlib \
+    && pip3 install --no-cache-dir --break-system-packages --no-deps ultralytics
+
+# Núcleo Python sin ROS (el mismo que usan los scripts y el notebook)
+COPY semantic_mapping /opt/oxford-mvp/semantic_mapping
+COPY configs /opt/oxford-mvp/configs
+ENV PYTHONPATH=/opt/oxford-mvp
+
+# Paquete ROS 2
+COPY ros2_ws/src /opt/ws/src
+RUN . /opt/ros/jazzy/setup.sh && cd /opt/ws && colcon build --symlink-install
+RUN echo "source /opt/ros/jazzy/setup.bash && source /opt/ws/install/setup.bash" >> /etc/bash.bashrc
+
+ENV HF_HOME=/models YOLO_CONFIG_DIR=/models/ultralytics
+RUN mkdir -p /models /outputs && chmod -R 777 /models /outputs
+WORKDIR /opt/ws
+USER developer
+# Un único comando reproduce el experimento (datos montados en /data, resultados en /outputs):
+CMD ["bash", "-lc", "source /opt/ws/install/setup.bash && ros2 launch semantic_mapping_ros semantic_mapping.launch.py"]

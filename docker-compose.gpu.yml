@@ -1,0 +1,10 @@
+# Se añade automáticamente (scripts/env.sh) si hay GPU NVIDIA. Requiere nvidia-container-toolkit en el anfitrión.
+services:
+  semantic_mapping_ros:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
