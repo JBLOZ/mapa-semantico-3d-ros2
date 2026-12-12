@@ -228,8 +228,11 @@ class SemanticMapper(Node):
         return str(self.out_dir / "semantic_map.ply")
 
     def srv_save(self, _req, resp):
-        resp.message = self.save()
-        resp.success = True
+        try:
+            resp.message, resp.success = self.save(), True
+        except OSError as e:   # p. ej. sin permisos en out_dir: se informa al cliente en vez de tirar el nodo
+            resp.message, resp.success = f"No se pudo guardar el mapa: {e}", False
+            self.get_logger().error(resp.message)
         return resp
 
 

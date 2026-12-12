@@ -15,3 +15,9 @@ notebooks/*.html
 .ipynb_checkpoints/
 .DS_Store
 *.log
+memoria/*.aux
+memoria/*.fdb_latexmk
+memoria/*.fls
+memoria/*.out
+memoria/*.toc
+memoria/*.log

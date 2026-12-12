@@ -59,6 +59,43 @@ Tiempos medidos (60 s de secuencia):
 Lanzamiento: `ros2 launch semantic_mapping_ros semantic_mapping.launch.py` (argumentos `rviz`, `rate`, `duration`,
 `backend`, `model`, `lio`). Con `lio:=false` se usa la trayectoria de referencia en lugar de `rko_lio`.
 
+### Paso a paso, un nodo por terminal
+
+`./scripts/terminal.sh` abre una terminal dentro del contenedor (la primera vez lo crea; las siguientes abren otra
+terminal en el mismo, con las ventanas gráficas en el escritorio si hay WSLg o X11). El orden no importa: el
+reproductor espera a que haya suscriptores.
+
+```bash
+source /opt/ws/install/setup.bash
+CFG=$(ros2 pkg prefix semantic_mapping_ros)/share/semantic_mapping_ros/config
+# T1
+ros2 run semantic_mapping_ros dataset_player --ros-args --params-file $CFG/params.yaml -p lio:=true -p rate:=1.0 -p duration:=60.0
+# T2
+ros2 run rko_lio online_node --ros-args --params-file $CFG/rko_lio.yaml
+# T3
+ros2 run semantic_mapping_ros segmentation_node --ros-args --params-file $CFG/params.yaml -p backend:=segformer
+# T4
+ros2 run semantic_mapping_ros semantic_mapper_node --ros-args --params-file $CFG/params.yaml \
+  -p odom_topic:=/rko_lio/odom -p cloud_topic:=/rko_lio/frame -p pose_frame:=lidar -p cloud_frame:=lidar \
+  -p min_scan_period:=1.0 -p exit_on_finish:=false
+# T5: visualización e inspección
+rviz2 -d $CFG/semantic.rviz
+ros2 run rqt_image_view rqt_image_view /cam0/semantic_viz
+rqt_graph
+ros2 topic hz /lidar/raw
+ros2 run tf2_tools view_frames
+ros2 service call /semantic_mapper_node/save_map std_srvs/srv/Trigger
+```
+
+### Un punto de principio a fin
+
+`scripts/ejemplo_punto.py` sigue un punto LiDAR real por todo el proceso (sensor → mundo → cámara → píxel → clase →
+vóxel) con el mismo código del sistema:
+
+```bash
+docker compose run --rm -v $PWD/scripts:/s:ro semantic_mapping_ros bash -c "cd /opt/oxford-mvp && python3 /s/ejemplo_punto.py --out /outputs/ejemplo"
+```
+
 ## Procesado por lotes y notebook
 
 Para la secuencia completa sin ROS (usa la trayectoria de referencia del dataset):
@@ -79,6 +116,7 @@ El notebook [notebooks/semantic_mapping.ipynb](notebooks/semantic_mapping.ipynb)
 |---|---|
 | Error de odometría (ATE RMSE, 642 m) | 0,29 m |
 | Puntos etiquetados directamente (ROS 2, 60 s) | 70 % |
+| Tiempo para 60 s de secuencia (RTX 3070, SegFormer-B2) | 70,8 s (tiempo real) |
 | Prueba sintética de la geometría | 98,6 % |
 
 No hay verdad terreno semántica, así que no se da mIoU. Limitaciones completas en la memoria.

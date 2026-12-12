@@ -2,16 +2,27 @@
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage[spanish,es-tabla,es-noquoting]{babel}
-\usepackage{lmodern,microtype,amsmath,graphicx,booktabs,subcaption,float,xcolor,listings}
+\usepackage{lmodern,microtype,amsmath,graphicx,booktabs,subcaption,float,xcolor,listings,tabularx,enumitem}
 \usepackage[margin=2.4cm]{geometry}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning}
 \usepackage[hidelinks]{hyperref}
 \graphicspath{{figuras/}}
-\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\definecolor{fondo}{gray}{0.96}
+\definecolor{coment}{rgb}{0.25,0.45,0.25}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,columns=fullflexible,
+  backgroundcolor=\color{fondo},commentstyle=\color{coment}\itshape,keywordstyle=\bfseries,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1
+           {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1 {¿}{{?`}}1 {¡}{{!`}}1
+           {→}{{$\to$}}1 {×}{{$\times$}}1 {°}{{$^\circ$}}1 {±}{{$\pm$}}1}
+\lstdefinestyle{py}{language=Python}
+\lstdefinestyle{sh}{language=bash}
 \newcommand{\repo}{\url{https://github.com/JBLOZ/mapa-semantico-3d-ros2}}
+\newcommand{\topic}[1]{\texttt{#1}}
+\setlist{itemsep=2pt,topsep=4pt}
 
 \begin{document}
+\sloppy
 \begin{titlepage}
 \centering
 \vspace*{3mm}
@@ -27,28 +38,58 @@
 \tableofcontents
 \newpage
 
+%=====================================================================
 \section{Introducción y estado del arte}
 \subsection{Problema y justificación}
-Un mapa de odometría LiDAR describe \emph{dónde} hay superficies, pero no \emph{qué} son. Un robot que deba circular por la acera, evitar personas o localizar un edificio necesita además una etiqueta por punto. Elegimos la opción 4 porque une la geometría 3D de la Práctica~I con modelos actuales de visión, y su resultado se puede inspeccionar visualmente.
+Un mapa de odometría LiDAR describe \emph{dónde} hay superficies, pero no \emph{qué} son. Un robot que deba circular por la acera, evitar personas o localizar un edificio necesita además una etiqueta por punto: «esto es suelo», «esto es una fachada», «esto es una persona». Elegimos la opción~4 porque une la geometría 3D de la Práctica~I con modelos actuales de visión, y su resultado se puede inspeccionar visualmente.
 
-El objetivo es construir, a partir de la secuencia \texttt{2024-03-18-christ-church-02} del Oxford Spires Dataset~\cite{spires}, una nube de puntos 3D en la que cada vóxel tiene una clase y una confianza, usando ROS~2 Jazzy dentro del contenedor de la asignatura.
+El objetivo es construir, a partir de la secuencia \texttt{2024-03-18-christ-church-02} del Oxford Spires Dataset~\cite{spires} (un paseo de 642\,m por los claustros de Christ Church, en Oxford), una nube de puntos 3D en la que cada vóxel tiene una clase y una confianza, usando ROS~2 Jazzy dentro del contenedor de la asignatura.
+
+\subsection{Qué hemos hecho, en resumen}
+\begin{itemize}
+\item Un paquete ROS~2 (\texttt{semantic\_mapping\_ros}) con tres nodos propios ---reproductor de sensores, segmentación y mapa semántico--- más el nodo de odometría \texttt{rko\_lio} de la imagen del curso.
+\item Un núcleo en Python sin dependencias de ROS (\texttt{semantic\_mapping/}) con la calibración, los segmentadores, la proyección \emph{fisheye} con oclusiones y la fusión por vóxeles. Lo usan tanto los nodos como un procesado por lotes y un \emph{notebook}.
+\item Una imagen Docker sobre la del curso que usa la GPU NVIDIA si existe; todo se reproduce con \texttt{./run\_docker.sh}.
+\item Una evaluación de la odometría frente a la trayectoria de referencia, de los tiempos con y sin GPU, de la sincronización y de los fallos de los modelos.
+\end{itemize}
 
 \subsection{Estado del arte}
-\textbf{Segmentación 2D.} SegFormer~\cite{segformer} es un \emph{transformer} jerárquico para segmentación semántica densa; usamos los pesos entrenados en Cityscapes~\cite{cityscapes}. YOLO~\cite{yolo} detecta instancias en tiempo real, SAM~2~\cite{sam2} segmenta con precisión a partir de una indicación (una caja) y Grounding DINO~\cite{gdino} permite pedir clases con texto libre.
+\textbf{Segmentación 2D.} SegFormer~\cite{segformer} es un \emph{transformer} jerárquico para segmentación semántica densa; usamos los pesos entrenados en Cityscapes~\cite{cityscapes}, un conjunto de escenas urbanas. YOLO~\cite{yolo} detecta instancias (cajas y máscaras) en tiempo real, SAM~2~\cite{sam2} segmenta con precisión a partir de una indicación como una caja y Grounding DINO~\cite{gdino} permite pedir clases con texto libre.
 
-\textbf{Fusión cámara--LiDAR.} PointPainting~\cite{painting} proyecta cada punto LiDAR sobre la segmentación de la imagen y le asigna sus puntuaciones. Seguimos esa idea de fusión tardía: no exige entrenar redes 3D ni disponer de anotaciones 3D.
+\textbf{Fusión cámara--LiDAR.} PointPainting~\cite{painting} proyecta cada punto LiDAR sobre la segmentación de la imagen y le asigna sus puntuaciones. Seguimos esa idea de fusión tardía: no exige entrenar redes 3D ni disponer de anotaciones 3D, y permite cambiar el modelo 2D sin tocar el resto.
 
 \textbf{Odometría.} Empleamos RKO-LIO~\cite{rko}, odometría LiDAR-inercial incluida en la imagen del curso, que además corrige la distorsión por movimiento (\emph{deskew}) de cada barrido.
 
+%=====================================================================
+\section{Conceptos clave aplicados}
+Esta sección explica con palabras sencillas las ideas de ROS~2 y de visión que aparecen en el resto de la memoria.
+
+\paragraph{Frames y TF.} Cada sensor mide en su propio sistema de coordenadas (\emph{frame}): para el LiDAR, $x$ apunta hacia delante; para una cámara, $z$ sale del objetivo. Una transformación rígida $T_{AB}$ (rotación y traslación, matriz $4\times4$) convierte un punto del frame $B$ al frame $A$: $p_A = T_{AB}\,p_B$. En ROS~2 estas relaciones se publican en \topic{/tf} (las que cambian, como la pose del robot en el mapa) y \topic{/tf\_static} (las fijas, como la posición de cada cámara respecto al LiDAR). Nuestro árbol es \texttt{map}$\to$\texttt{lidar}$\to$\{\texttt{cam0}, \texttt{cam1}, \texttt{cam2}, \texttt{imu}, \texttt{base}\} (fig.~\ref{fig:tf}).
+
+\paragraph{Sincronización por marcas de tiempo.} Cada mensaje lleva en su cabecera el instante en que se tomó el dato (\texttt{header.stamp}), no el instante en que llega. El LiDAR da 10 barridos por segundo y usamos 2 imágenes por segundo de cada cámara, así que casi nunca coinciden. Para cada barrido buscamos la imagen más cercana en el tiempo (hasta 0,26\,s) y compensamos el movimiento del robot entre ambos instantes con la odometría.
+
+\paragraph{QoS.} La calidad de servicio dice cómo se entregan los mensajes. Usamos colas grandes (\texttt{depth}=200) en la segmentación porque el modelo puede ir más lento que la reproducción y no queremos perder imágenes. El aviso de fin de secuencia (\topic{/dataset/finished}) es \emph{transient local} o \emph{latched}: el último mensaje se guarda y lo recibe también un nodo que se suscriba tarde.
+
+\paragraph{Launch y parámetros.} Un fichero de \emph{launch} arranca varios nodos a la vez con su configuración. Los valores ajustables (modelo, velocidad, tópicos\ldots) son parámetros en \texttt{config/params.yaml}, y se pueden cambiar desde la línea de comandos (\texttt{rate:=0.5}) sin tocar el código.
+
+\paragraph{PointCloud2.} Es el mensaje estándar para nubes de puntos: un bloque de bytes con todos los puntos seguidos y una lista de campos (\texttt{x}, \texttt{y}, \texttt{z}, \texttt{rgb}\ldots) con su tipo y su posición dentro de cada punto. Lo convertimos a y desde \texttt{numpy} sin bucles (sec.~\ref{sec:codigo}).
+
+\paragraph{Modelos fundacionales.} Son redes grandes preentrenadas con muchos datos que se usan sin reentrenar. Aquí, SegFormer da una clase por píxel; YOLO11 detecta objetos; SAM~2 recorta su silueta con precisión. Su punto débil es el dominio: SegFormer se entrenó con calles vistas desde un coche y falla en interiores.
+
+\paragraph{Odometría LiDAR-inercial (LIO).} Estima el movimiento del sensor combinando la IMU (aceleraciones y giros a 400\,Hz) con el registro de cada barrido LiDAR contra el mapa local. La IMU predice el movimiento entre barridos y el LiDAR lo corrige.
+
+\paragraph{Fusión por vóxeles.} Dividimos el espacio en cubos de 10\,cm (vóxeles). Cada punto etiquetado vota por su clase en el vóxel donde cae; tras muchos barridos, la clase más votada gana. Así se reducen los errores puntuales de la segmentación.
+
+%=====================================================================
 \section{Arquitectura del sistema}
-\subsection{Nodos, tópicos y servicios}
+\subsection{Visión general}
 \begin{figure}[H]\centering
 \begin{tikzpicture}[>=Latex,font=\scriptsize,
  n/.style={draw,rounded corners,fill=blue!8,minimum width=3.1cm,minimum height=1cm,align=center},
  o/.style={draw,fill=orange!12,align=center,minimum height=0.8cm}]
 \node[n] (p) {\textbf{dataset\_player}\\sensores grabados};
 \node[n,right=5cm of p] (lio) {\textbf{rko\_lio}\\odometría LIO};
-\node[n,below=2.2cm of p] (s) {\textbf{segmentation\_node}\\SegFormer};
+\node[n,below=2.2cm of p] (s) {\textbf{segmentation\_node}\\SegFormer / híbrido};
 \node[n,below=2.2cm of lio] (m) {\textbf{semantic\_mapper\_node}\\proyección y fusión};
 \node[o,below=1.3cm of m] (out) {/semantic\_map\\/semantic\_overlay};
 \node[o,below=1.3cm of s] (srv) {servicio \texttt{\~{}/save\_map}\\(\texttt{std\_srvs/Trigger})};
@@ -59,71 +100,256 @@ El objetivo es construir, a partir de la secuencia \texttt{2024-03-18-christ-chu
 \draw[->] (m) -- (out);
 \draw[<->,dashed] (srv.east) -- (m.south west);
 \end{tikzpicture}
-\caption{Grafo de nodos. Además, \texttt{dataset\_player} avisa del final en \texttt{/dataset/finished} (\texttt{Bool}, \emph{latched}).}
+\caption{Flujo de datos. El reproductor publica los sensores; \texttt{rko\_lio} estima la pose; la segmentación etiqueta las imágenes; el nodo de mapa lo junta todo. Además, \texttt{dataset\_player} avisa del final en \topic{/dataset/finished} (\texttt{Bool}, \emph{latched}).}
 \end{figure}
 
+El código está en dos partes, a propósito:
+\begin{itemize}
+\item \texttt{semantic\_mapping/} (Python puro): \texttt{calib.py} (calibración y árbol de frames), \texttt{segmenters.py} (SegFormer, YOLO11, SAM~2, Grounding DINO e híbrido), \texttt{projection.py} (modelo \emph{fisheye} y \emph{z-buffer}), \texttt{fusion.py} (mapa de vóxeles y propagación), \texttt{pipeline.py} (etiquetado de un barrido) y \texttt{labels.py} (vocabulario de clases y colores).
+\item \texttt{ros2\_ws/src/semantic\_mapping\_ros/} (paquete ROS~2 \texttt{ament\_python}): los nodos, el \emph{launch}, \texttt{params.yaml}, \texttt{rko\_lio.yaml} y la configuración de RViz. Los nodos solo traducen mensajes a \texttt{numpy}, llaman al núcleo y publican.
+\end{itemize}
+Así el mismo algoritmo se ejecuta en ROS~2, en el procesado por lotes y en el \emph{notebook}, y se puede probar sin ROS (\texttt{tests/test\_synthetic.py}).
+
+\subsection{Los nodos, uno a uno}
+\subsubsection*{\texttt{dataset\_player}: reproducir los sensores}
+Lee del disco las imágenes, la IMU y los barridos LiDAR en bruto, y los publica con sus marcas de tiempo originales, a la velocidad indicada por \texttt{rate} (1,0 = tiempo real). No empieza hasta que la segmentación y la odometría están suscritas, para no perder los primeros datos mientras se cargan los modelos.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{lX}\toprule
+Publica & \topic{/cam\{0,1,2\}/image\_raw} (Image, 2\,Hz cada una), \topic{/imu/data} (Imu, 400\,Hz), \topic{/lidar/raw} (PointCloud2 con tiempo por punto, 10\,Hz), \topic{/dataset/finished} (Bool, \emph{latched})\\
+Parámetros & \texttt{seq\_dir}, \texttt{rate}, \texttt{duration} (s de secuencia; 0 = toda), \texttt{start\_offset}, \texttt{img\_stride} (1 de cada $N$ imágenes; 10 $\Rightarrow$ 2\,Hz), \texttt{lio}\\
+\bottomrule\end{tabularx}\end{center}
+Con \texttt{lio:=false} publica en su lugar las nubes ya corregidas del dataset (\topic{/lidar/points}) y la trayectoria de referencia (\topic{/odom} y \topic{/tf}); sirve para comparar.
+
+\subsubsection*{\texttt{rko\_lio\_online\_node}: odometría}
+Nodo de la imagen del curso. Recibe IMU y LiDAR y publica la pose del LiDAR en el mapa y el barrido corregido. Lo configuramos en \texttt{config/rko\_lio.yaml} con los extrínsecos IMU--LiDAR del dataset y \texttt{base\_frame: lidar}.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{lX}\toprule
+Suscribe & \topic{/imu/data}, \topic{/lidar/raw}\\
+Publica & \topic{/rko\_lio/odom} (Odometry), \topic{/rko\_lio/frame} (PointCloud2 corregido), \topic{/tf} (\texttt{map}$\to$\texttt{lidar})\\
+\bottomrule\end{tabularx}\end{center}
+
+\subsubsection*{\texttt{segmentation\_node}: segmentación 2D}
+Por cada imagen recibida ejecuta el modelo (en GPU si existe) y publica tres imágenes con la \textbf{misma marca de tiempo} que la original, para que el nodo de mapa sepa a qué instante corresponden.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{lX}\toprule
+Suscribe & \topic{/camN/image\_raw}\\
+Publica & \topic{/camN/semantic} (mono8, id de clase), \topic{/camN/confidence} (mono8, confianza$\times$255), \topic{/camN/semantic\_viz} (bgr8, imagen con la máscara coloreada)\\
+Parámetros & \texttt{backend} (\texttt{segformer}, \texttt{yolo}, \texttt{yolo\_sam}, \texttt{grounded\_sam}, \texttt{hybrid}), \texttt{model}, \texttt{device} (\texttt{auto}, \texttt{cpu}, \texttt{cuda}), \texttt{publish\_viz}\\
+\bottomrule\end{tabularx}\end{center}
+\begin{lstlisting}[style=py,caption={Callback del nodo de segmentación (\texttt{segmentation\_node.py}).}]
+def on_image(self, i, msg: Image):
+    bgr = msg_to_image(msg)                                  # Image -> array numpy HxWx3
+    lab, conf = self.seg(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))  # clase y confianza por píxel
+    t = stamp_to_sec(msg.header.stamp)                       # se conserva el instante de la imagen
+    self.pubs[i]["semantic"].publish(image_to_msg(lab.astype(np.uint8), t, msg.header.frame_id, "mono8"))
+    self.pubs[i]["confidence"].publish(image_to_msg((conf * 255).astype(np.uint8), t, msg.header.frame_id, "mono8"))
+    if self.publish_viz:                                     # mitad imagen, mitad máscara de colores
+        viz = cv2.addWeighted(bgr, 0.5, colorize(lab)[..., ::-1], 0.5, 0)
+        self.pubs[i]["semantic_viz"].publish(image_to_msg(cv2.resize(viz, None, fx=0.5, fy=0.5), t, ...))
+\end{lstlisting}
+
+\subsubsection*{\texttt{semantic\_mapper\_node}: proyección y fusión}
+Guarda en memoria las últimas segmentaciones de cada cámara y la trayectoria de \texttt{rko\_lio}. Cada 0,5\,s procesa los barridos pendientes cuyas imágenes ya han llegado: los lleva al mundo, los etiqueta con el núcleo (sec.~\ref{sec:metodo}) y los suma al mapa de vóxeles. Cada 5\,s publica el mapa y al final lo guarda en \texttt{outputs/ros\_run/}. También publica en \topic{/tf\_static} la calibración de las cámaras.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{lX}\toprule
+Suscribe & \topic{/camN/semantic}, \topic{/camN/confidence}, \topic{/rko\_lio/odom}, \topic{/rko\_lio/frame}, \topic{/dataset/finished}\\
+Publica & \topic{/semantic\_map} (PointCloud2 con x, y, z, rgb, confianza y clase), \topic{/semantic\_overlay} (puntos LiDAR pintados sobre la cámara), \topic{/tf\_static}\\
+Servicio & \texttt{\~{}/save\_map} (\texttt{std\_srvs/Trigger}): guarda \texttt{semantic\_map.ply}, \texttt{summary.json} y \texttt{trajectory.txt}\\
+Parámetros & \texttt{max\_image\_time\_diff} (0,26\,s), \texttt{max\_wait}, \texttt{min\_scan\_period} (1\,s: un barrido por segundo), \texttt{publish\_period}, \texttt{out\_dir}, \texttt{exit\_on\_finish}\\
+\bottomrule\end{tabularx}\end{center}
+\begin{lstlisting}[style=py,caption={Bucle principal del nodo de mapa (\texttt{semantic\_mapper\_node.py}, simplificado).}]
+def process(self):                         # temporizador cada 0,5 s
+    while self.clouds and self._ready(*self.clouds[0][::2]):   # ¿han llegado sus imágenes?
+        t, pts, _ = self.clouds.popleft()
+        T_W_P = self._trajectory().pose(t)  # pose interpolada en el instante del barrido
+        pts_w = transform(T_W_P @ self.T_P_cloud, pts)          # barrido -> mundo
+        labels, weights = self.labeler.label(pts_w, t, traj, self._get_seg)  # núcleo común
+        self.vmap.add_scan(pts_w, labels, weights)              # votos al mapa de vóxeles
+\end{lstlisting}
+
+\subsection{Interfaces}
 \begin{table}[H]\centering\small
 \begin{tabular}{lll}\toprule
 Tópico & Tipo & Contenido\\\midrule
-\texttt{/camN/image\_raw} & \texttt{sensor\_msgs/Image} & 3 cámaras \emph{fisheye} (2 imágenes/s)\\
-\texttt{/imu/data} & \texttt{sensor\_msgs/Imu} & IMU a 400\,Hz\\
-\texttt{/lidar/raw} & \texttt{sensor\_msgs/PointCloud2} & barrido a 10\,Hz con tiempo por punto\\
-\texttt{/rko\_lio/odom} & \texttt{nav\_msgs/Odometry} & pose estimada\\
-\texttt{/rko\_lio/frame} & \texttt{sensor\_msgs/PointCloud2} & barrido corregido\\
-\texttt{/camN/semantic}, \texttt{confidence} & \texttt{sensor\_msgs/Image} & clase y confianza por píxel\\
-\texttt{/semantic\_map} & \texttt{sensor\_msgs/PointCloud2} & x, y, z, rgb, confianza, clase\\
+\topic{/camN/image\_raw} & \texttt{sensor\_msgs/Image} & 3 cámaras \emph{fisheye} (2 imágenes/s)\\
+\topic{/imu/data} & \texttt{sensor\_msgs/Imu} & IMU a 400\,Hz\\
+\topic{/lidar/raw} & \texttt{sensor\_msgs/PointCloud2} & barrido a 10\,Hz con tiempo por punto\\
+\topic{/rko\_lio/odom} & \texttt{nav\_msgs/Odometry} & pose estimada\\
+\topic{/rko\_lio/frame} & \texttt{sensor\_msgs/PointCloud2} & barrido corregido\\
+\topic{/camN/semantic}, \topic{confidence} & \texttt{sensor\_msgs/Image} & clase y confianza por píxel\\
+\topic{/semantic\_map} & \texttt{sensor\_msgs/PointCloud2} & x, y, z, rgb, confianza, clase\\
+\topic{/tf}, \topic{/tf\_static} & \texttt{tf2\_msgs/TFMessage} & pose del LiDAR y calibración\\
 \bottomrule\end{tabular}
 \caption{Interfaces. Solo se usan mensajes y servicios estándar. No se definen acciones: ninguna tarea del sistema es un objetivo de larga duración que haya que cancelar o seguir.}
 \end{table}
 
-\sloppy El sistema se arranca con \texttt{semantic\_mapping.launch.py}; los parámetros están en \texttt{config/params.yaml} y \texttt{config/rko\_lio.yaml}. El núcleo algorítmico (\texttt{semantic\_mapping/}) es Python sin dependencias de ROS, de modo que los nodos y el procesado por lotes ejecutan el mismo código.
+\subsection{El sistema en marcha: evidencias de las herramientas de ROS~2}
+La figura~\ref{fig:rqt} es el grafo real que muestra \texttt{rqt\_graph} (vista \emph{Nodes/Topics (active)}) con el sistema en marcha dentro del contenedor. Coincide con el diseño: los óvalos son nodos y los rectángulos, tópicos.
+\begin{figure}[H]\centering\includegraphics[width=0.92\textwidth]{ros_rqt_graph.png}\caption{\texttt{rqt\_graph} durante una ejecución con GPU: \texttt{dataset\_player} alimenta a la segmentación (\topic{/camN/image\_raw}) y a \texttt{rko\_lio} (\topic{/imu/data}, \topic{/lidar/raw}); ambos alimentan a \texttt{semantic\_mapper\_node}, que publica \topic{/semantic\_map} y \topic{/semantic\_overlay}.}\label{fig:rqt}\end{figure}
 
-La imagen Docker parte de la del curso y añade PyTorch con CUDA, \texttt{transformers} y \texttt{ultralytics}. Los scripts de arranque detectan la GPU NVIDIA (con \texttt{nvidia-container-toolkit}) y la asignan al contenedor; si no hay GPU, construyen PyTorch para CPU y reducen el modelo y la velocidad de reproducción.
+\begin{figure}[H]\centering\includegraphics[width=0.95\textwidth]{ros_tf_frames.png}\caption{Árbol TF obtenido con \texttt{ros2 run tf2\_tools view\_frames}. \texttt{rko\_lio} publica \texttt{map}$\to$\texttt{lidar} a unos 8--10\,Hz; el nodo de mapa publica como estáticas (\emph{rate} 10\,000, sin historial) las posiciones de las cámaras, la IMU y la base respecto al LiDAR.}\label{fig:tf}\end{figure}
 
-\subsection{Reproducción}
-\begin{lstlisting}
-./run_docker.sh    # experimento completo en Docker (un comando)
-BACKEND=hybrid ./run_docker.sh   # SegFormer + YOLO11 + SAM 2
-./run_rviz.sh      # lo mismo, con RViz por VNC en localhost:5900
-./eval_lio.sh      # odometria en toda la secuencia y su error
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}\toprule
+Tópico & Frecuencia nominal & Medida con \texttt{ros2 topic hz}\\\midrule
+\topic{/cam0/image\_raw} & 2\,Hz & 1,3--1,6\,Hz\\
+\topic{/cam0/semantic} & 2\,Hz & 1,5--2,0\,Hz\\
+\topic{/imu/data} & 400\,Hz & 383--415\,Hz\\
+\topic{/lidar/raw} & 10\,Hz & 8,6--9,4\,Hz\\
+\topic{/rko\_lio/odom} & 10\,Hz & 7,4--9,3\,Hz\\
+\topic{/rko\_lio/frame} & 10\,Hz & 6,3--7,1\,Hz\\
+\topic{/semantic\_map} & 0,2\,Hz & 0,20\,Hz\\
+\bottomrule\end{tabular}
+\caption{Frecuencias con el sistema en marcha a tiempo real y GPU (varias medidas). \texttt{ros2 topic hz} está escrito en Python y no llega a deserializar todos los mensajes grandes (una imagen son 4,7\,MB y un barrido, más de 1\,MB), por eso mide algo menos que la frecuencia real; los barridos que llegan al mapa sí son uno por segundo, como se pide.}\label{tab:hz}
+\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=0.75\textwidth]{ros_rqt_image_view.jpg}\caption{\texttt{rqt\_image\_view} mostrando \topic{/cam0/semantic\_viz}: suelo en morado, fachadas en naranja, cielo en azul y una persona en rojo.}\end{figure}
+
+\texttt{ros2 node info /semantic\_mapper\_node} confirma sus interfaces y el servicio funciona desde otra terminal:
+\begin{lstlisting}[style=sh]
+$ ros2 service call /semantic_mapper_node/save_map std_srvs/srv/Trigger
+response:
+std_srvs.srv.Trigger_Response(success=True, message='/outputs/ros_run/semantic_map.ply')
 \end{lstlisting}
 
-\section{Metodología e implementación}
-El proceso, paso a paso, para cada barrido es: (1)~segmentar las imágenes; (2)~estimar la pose; (3)~proyectar los puntos en las cámaras; (4)~descartar los ocultos; (5)~heredar clase y confianza; (6)~acumular votos por vóxel; (7)~propagar etiquetas a los vóxeles sin observación.
+\subsection{Contenedor y GPU}
+La imagen Docker (\texttt{docker/Dockerfile.ros}) parte de la del curso \texttt{robotica\_inteligente\_grado:latest} (Ubuntu 24.04, ROS~2 Jazzy, \texttt{rko\_lio}) y añade PyTorch con CUDA, \texttt{transformers}, \texttt{ultralytics}, \texttt{rqt\_graph}, Xvfb y x11vnc. \texttt{scripts/env.sh} detecta la GPU NVIDIA y, si existe, la asigna al contenedor (\texttt{docker-compose.gpu.yml}, requiere \texttt{nvidia-container-toolkit}); si no, construye PyTorch para CPU y reduce el modelo y la velocidad. Funciona igual en Linux y en Windows~11 con WSL2. Los pesos de los modelos se descargan la primera vez y se guardan en un volumen de Docker.
+
+%=====================================================================
+\section{Cómo ejecutarlo}
+\subsection{Con un comando}
+\begin{lstlisting}[style=sh]
+git clone https://github.com/JBLOZ/mapa-semantico-3d-ros2 && cd mapa-semantico-3d-ros2
+./run_docker.sh                  # construye, descarga datos si faltan (~16 GB) y procesa 60 s
+DURATION=0 ./run_docker.sh       # la secuencia completa
+BACKEND=hybrid ./run_docker.sh   # SegFormer + YOLO11 + SAM 2
+./run_rviz.sh                    # lo mismo viendo RViz (WSLg en Windows o VNC en localhost:5900)
+./eval_lio.sh                    # odometría en toda la secuencia y su error
+\end{lstlisting}
+El resultado queda en \texttt{outputs/ros\_run/}: \texttt{semantic\_map.ply} (se abre con CloudCompare o MeshLab), \texttt{summary.json} (barridos, puntos, vóxeles, tiempo y clases) y \texttt{trajectory.txt}.
+
+\subsection{Paso a paso, un nodo por terminal}
+Para ver cada pieza por separado, se abre una terminal dentro del contenedor con \texttt{./scripts/terminal.sh} (la primera vez crea el contenedor; las siguientes abren otra terminal en el mismo) y en cada una se lanza un nodo. El orden no importa: el reproductor espera a que haya suscriptores.
+\begin{lstlisting}[style=sh]
+# En todas las terminales:
+source /opt/ws/install/setup.bash
+CFG=$(ros2 pkg prefix semantic_mapping_ros)/share/semantic_mapping_ros/config
+
+# T1: reproductor de sensores (60 s a tiempo real)
+ros2 run semantic_mapping_ros dataset_player --ros-args --params-file $CFG/params.yaml \
+  -p lio:=true -p rate:=1.0 -p duration:=60.0
+# T2: odometría LiDAR-inercial
+ros2 run rko_lio online_node --ros-args --params-file $CFG/rko_lio.yaml
+# T3: segmentación (GPU si existe)
+ros2 run semantic_mapping_ros segmentation_node --ros-args --params-file $CFG/params.yaml \
+  -p backend:=segformer
+# T4: mapa semántico, con la pose y los barridos de rko_lio
+ros2 run semantic_mapping_ros semantic_mapper_node --ros-args --params-file $CFG/params.yaml \
+  -p odom_topic:=/rko_lio/odom -p cloud_topic:=/rko_lio/frame -p pose_frame:=lidar \
+  -p cloud_frame:=lidar -p min_scan_period:=1.0 -p exit_on_finish:=false
+# T5: visualización e inspección
+rviz2 -d $CFG/semantic.rviz
+ros2 run rqt_image_view rqt_image_view /cam0/semantic_viz
+rqt_graph
+ros2 topic hz /lidar/raw
+ros2 run tf2_tools view_frames
+ros2 service call /semantic_mapper_node/save_map std_srvs/srv/Trigger
+\end{lstlisting}
+Estos comandos son exactamente los que se usaron para obtener las figuras y la tabla~\ref{tab:hz}.
+
+\subsection{Qué se ve en RViz}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_gpu.jpg}\caption{RViz con la configuración del paquete. Arriba a la izquierda, \topic{/semantic\_overlay}: los puntos LiDAR del barrido actual pintados con su clase sobre la cámara frontal. Debajo, \topic{/cam0/semantic\_viz}. A la derecha, \topic{/semantic\_map} visto desde arriba: fachadas en naranja y suelo en morado; los puntos blancos son el barrido actual (\topic{/rko\_lio/frame}).}\end{figure}
+
+%=====================================================================
+\section{Metodología e implementación}\label{sec:metodo}
+Para cada barrido el proceso es: (1)~segmentar las imágenes; (2)~estimar la pose; (3)~proyectar los puntos en las cámaras; (4)~descartar los ocultos; (5)~heredar clase y confianza; (6)~acumular votos por vóxel; (7)~al final, propagar etiquetas a los vóxeles sin observación. La sección~\ref{sec:ejemplo} recorre estos pasos con un punto real.
 
 \subsection{Datos}
-La plataforma lleva un LiDAR, una IMU y tres cámaras \emph{fisheye} de $1440\times1080$ píxeles y $160^\circ$ de campo de visión (frontal, izquierda y derecha).
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{camaras.png}\caption{Las tres cámaras en un mismo instante.}\end{figure}
+La plataforma lleva un LiDAR, una IMU y tres cámaras \emph{fisheye} de $1440\times1080$ píxeles y $160^\circ$ de campo de visión (frontal, izquierda y derecha). La calibración (intrínsecos, distorsión y extrínsecos) es la publicada con el dataset y está en \texttt{configs/oxford\_spires.yaml}.
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{camaras.png}\caption{Las tres cámaras en un mismo instante: frontal, izquierda y derecha. El gran ángulo de las \emph{fisheye} curva las líneas rectas.}\end{figure}
 
 \subsection{Segmentación 2D}
-SegFormer devuelve para cada píxel la clase de mayor probabilidad y esa probabilidad, que usamos como confianza. Las clases de Cityscapes se reducen a un vocabulario común: edificio, vegetación, vehículo, señal, persona, suelo, poste, estructura y cielo. Con GPU se usa la variante B2; en un equipo sin GPU, la B0, más ligera.
+SegFormer devuelve para cada píxel la clase de mayor probabilidad y esa probabilidad, que usamos como confianza. Las 19 clases de Cityscapes se reducen a un vocabulario común de nueve: edificio, vegetación, vehículo, señal, persona, suelo, poste, estructura y cielo. Con GPU se usa la variante B2; sin GPU, la B0, más ligera.
 \begin{figure}[H]\centering\includegraphics[width=0.95\textwidth]{segmentacion.png}\\\includegraphics[width=0.6\textwidth]{leyenda.png}\caption{Segmentación con SegFormer-B2 y vocabulario de colores.}\end{figure}
-\begin{figure}[H]\centering\includegraphics[width=0.95\textwidth]{confianza.png}\caption{La confianza baja se concentra en las fronteras entre clases.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.95\textwidth]{confianza.png}\caption{Confianza por píxel (claro = alta). La confianza baja se concentra en las fronteras entre clases, donde el modelo duda; por eso esos puntos votan con menos peso.}\end{figure}
 
-El código incluye además los modos \texttt{yolo}, \texttt{yolo\_sam}, \texttt{grounded\_sam} e \texttt{hybrid} (SegFormer para las clases de fondo y YOLO11 + SAM~2 para objetos). Todos están disponibles en el contenedor (\texttt{BACKEND=hybrid ./run\_docker.sh}); el híbrido se evalúa en la sec.~\ref{sec:hibrido}.
+El modo \texttt{hybrid} mantiene SegFormer para el fondo y pega encima las instancias de YOLO11, recortadas con SAM~2, cuando su confianza supera 0,4. Así recupera objetos pequeños (personas, bancos) que SegFormer suaviza.
+\begin{lstlisting}[style=py,caption={Segmentador híbrido (\texttt{segmenters.py}).}]
+def __call__(self, image_rgb):
+    lab, conf = self.sem(image_rgb)        # SegFormer: clase de fondo en cada píxel
+    ilab, iconf = self.inst(image_rgb)     # YOLO11 + SAM 2: máscaras de objetos
+    m = (ilab > 0) & (iconf >= self.min_conf)
+    lab[m] = ilab[m]                       # los objetos seguros sustituyen al fondo
+    conf[m] = np.maximum(conf[m], iconf[m])
+    return lab, conf
+\end{lstlisting}
 
 \subsection{Odometría LiDAR-inercial}
-RKO-LIO recibe la IMU y el LiDAR en bruto, con los extrínsecos de Oxford Spires, y publica la pose del LiDAR y el barrido corregido. La trayectoria de referencia del dataset \emph{no} interviene en el sistema ROS~2: solo se usa para medir el error.
+RKO-LIO recibe la IMU y el LiDAR en bruto, con los extrínsecos de Oxford Spires, y publica la pose del LiDAR y el barrido corregido. La trayectoria de referencia del dataset \emph{no} interviene en el sistema ROS~2: solo se usa para medir el error (sec.~\ref{sec:ate}).
 
 \subsection{Proyección y sincronización}
-Cada barrido se toma en $t_s$ y cada imagen en $t_i$, con el robot en movimiento. Un punto $p$ se lleva a la cámara componiendo las poses de ambos instantes:
+Cada barrido se toma en $t_s$ y cada imagen en $t_i$, con el robot en movimiento. Un punto $p$ del LiDAR se lleva a la cámara componiendo las poses de ambos instantes:
 \begin{equation}
 p_{cam} = T_{cam\,L}\; T_{WL}(t_i)^{-1}\; T_{WL}(t_s)\; p ,
 \end{equation}
-donde $T_{WL}(t)$ se interpola linealmente en posición y con SLERP en orientación. Después se aplica el modelo \emph{fisheye} de Kannala-Brandt (\texttt{cv2.fisheye}) con la calibración del dataset.
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{proyeccion.png}\caption{Puntos LiDAR proyectados: coloreados por distancia (izquierda) y por la clase heredada (derecha).}\end{figure}
+donde $T_{WL}(t)$ es la pose del LiDAR en el mundo, interpolada linealmente en posición y con SLERP en orientación, y $T_{cam\,L}$ es la calibración. Después se aplica el modelo \emph{fisheye} de Kannala-Brandt (\texttt{cv2.fisheye.projectPoints}). Se descartan los puntos detrás de la cámara, fuera de $\pm80^\circ$, a menos de 0,5\,m o a más de 50\,m, y los que caen a menos de 20 píxeles del borde.
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{proyeccion.png}\caption{Puntos LiDAR proyectados en la cámara frontal: coloreados por distancia (izquierda) y por la clase heredada (derecha).}\end{figure}
 
 \subsection{Oclusiones}
-El LiDAR y las cámaras no comparten centro óptico, así que algunos puntos que ve el LiDAR están tapados para la cámara. Se construye un \emph{z-buffer} a un cuarto de resolución, se rellena con un filtro de mínimo $5\times5$ y se descartan los puntos más lejanos que ese valor más una tolerancia. En el barrido del ejemplo se descartan 621 de unos 20\,500 puntos (3\,\%).
-\begin{figure}[H]\centering\includegraphics[width=0.75\textwidth]{zbuffer.png}\caption{En rojo, puntos descartados por oclusión.}\end{figure}
+El LiDAR y las cámaras no están en el mismo sitio, así que algunos puntos que ve el LiDAR están tapados para la cámara (por ejemplo, la pared detrás de una columna). Si no se filtran, heredarían la clase del objeto que los tapa. Se construye un \emph{z-buffer} (la profundidad mínima por píxel) a un cuarto de resolución, se rellenan sus huecos con un filtro de mínimo $5\times5$ y se descartan los puntos más lejanos que ese valor más una tolerancia del 5\,\% + 0,3\,m. En un barrido de ejemplo se descartan 621 de unos 20\,500 puntos (3\,\%).
+\begin{lstlisting}[style=py,caption={Z-buffer (\texttt{projection.py}).}]
+zbuf = np.full(zh * zw, np.inf, dtype=np.float32)
+np.minimum.at(zbuf, zv * zw + zu, d)            # profundidad mínima en cada celda
+zbuf = cv2.erode(zbuf.reshape(zh, zw), np.ones((5, 5)))   # mínimo local: rellena huecos
+vis = d <= zbuf[zv, zu] * (1 + 0.05) + 0.3      # visible si no hay nada claramente delante
+\end{lstlisting}
+\begin{figure}[H]\centering\includegraphics[width=0.75\textwidth]{zbuffer.png}\caption{En rojo, puntos descartados por oclusión: están detrás de otra superficie vista por la cámara.}\end{figure}
 
 \subsection{Fusión y propagación}
-El mapa se divide en vóxeles de 10\,cm. Cada observación vota su clase con peso $w = c/(1+d/10)$, donde $c$ es la confianza 2D y $d$ la distancia en metros. La clase final es la más votada y su confianza, la fracción de votos que obtiene. Los vóxeles que ninguna cámara vio reciben la etiqueta de sus vecinos en un radio de 0,5\,m, con confianza menor.
+El mapa se divide en vóxeles de 10\,cm. Cada observación vota su clase con peso $w = c/(1+d/10)$, donde $c$ es la confianza 2D y $d$ la distancia en metros: los puntos lejanos, peor resueltos en la imagen, cuentan menos. Si varias cámaras ven el mismo punto gana la observación de mayor peso. La clase final de un vóxel es la más votada y su confianza, la fracción de votos que obtiene. Al guardar, los vóxeles que ninguna cámara vio reciben la clase mayoritaria de sus vecinos etiquetados en un radio de 0,5\,m, con la mitad de confianza.
+\begin{lstlisting}[style=py,caption={Votación por vóxel (\texttt{fusion.py}, simplificado).}]
+keys = voxel_keys(pts_world, 0.1)          # índice (i, j, k) del vóxel empaquetado en un int64
+# ... se acumulan los pares (vóxel, clase) con su peso y se agrupan ...
+hist = np.zeros((n_voxeles, NUM_CLASSES))
+np.add.at(hist, (vidx, sem_lbl), sem_w)    # histograma de votos por vóxel
+label = hist.argmax(1)                     # clase ganadora
+conf = hist.max(1) / hist.sum(1)           # fracción de votos que obtiene
+\end{lstlisting}
 
+\subsection{De \texttt{numpy} a \texttt{PointCloud2} y vuelta}\label{sec:codigo}
+Un mapa tiene cientos de miles de puntos, así que la conversión no puede hacerse punto a punto. Se define un tipo estructurado de \texttt{numpy} con la misma disposición en bytes que los campos del mensaje y se copia de una vez:
+\begin{lstlisting}[style=py,caption={Conversión \texttt{numpy}$\leftrightarrow$\texttt{PointCloud2} (\texttt{ros\_utils.py}, simplificado).}]
+_SEM_DTYPE = np.dtype({"names": ["x", "y", "z", "rgb", "confidence", "label"],
+                       "formats": ["<f4", "<f4", "<f4", "<f4", "<f4", "u1"],
+                       "offsets": [0, 4, 8, 12, 16, 20], "itemsize": 24})
+arr = np.zeros(len(xyz), _SEM_DTYPE)
+arr["rgb"] = ((r << 16) | (g << 8) | b).view(np.float32)   # color empaquetado, como espera RViz
+arr["x"], arr["y"], arr["z"] = xyz.T
+msg.fields = [PointField(name="x", offset=0, datatype=PointField.FLOAT32, count=1), ...]
+msg.point_step, msg.data = 24, arr.tobytes()               # todos los puntos en un solo bloque
+
+# Lectura: se ve el bloque como una matriz N x point_step y se toman los bytes de x, y, z
+buf = np.frombuffer(msg.data, np.uint8).reshape(n, msg.point_step)
+xyz = np.stack([buf[:, off[a]:off[a] + 4].copy().view("<f4")[:, 0] for a in "xyz"], 1)
+\end{lstlisting}
+
+\subsection{Ejemplo: un punto LiDAR de principio a fin}\label{sec:ejemplo}
+El script \texttt{scripts/ejemplo\_punto.py} toma el barrido 300 de la secuencia (61\,193 puntos), elige un punto de fachada visto por la cámara frontal y muestra cada paso con el mismo código del sistema:
+\begin{enumerate}
+\item \textbf{Punto medido} en el frame del sensor: $p = (12{,}61;\ -0{,}24;\ 3{,}49)$\,m. Está 12,6\,m por delante y 3,5\,m por encima.
+\item \textbf{Al mundo.} Con la pose del robot en ese instante (posición $(-42{,}66;\ 25{,}29;\ 1{,}36)$\,m) el punto queda en $p_W = (-30{,}64;\ 30{,}31;\ 2{,}62)$\,m.
+\item \textbf{A la cámara frontal.} La imagen más cercana se tomó en el mismo instante (desfase 0\,ms). En el frame de la cámara, $p_{cam} = (0{,}13;\ -3{,}54;\ 12{,}53)$\,m: $z$ positivo, delante del objetivo; está a 13,02\,m y a $15{,}8^\circ$ del eje óptico, dentro del campo de visión ($\pm80^\circ$).
+\item \textbf{Al píxel.} El modelo \emph{fisheye} lo proyecta en $(u, v) = (720, 369)$ de una imagen de $1440\times1080$: centrado y en la mitad superior, como corresponde a un punto alto. El \emph{z-buffer} confirma que no está tapado (de los 61\,193 puntos del barrido, 22\,077 son visibles en esta cámara).
+\item \textbf{Clase.} En ese píxel SegFormer-B2 dice \emph{edificio} con confianza 1,00. Su voto pesa $w = 1{,}00/(1+13{,}02/10) = 0{,}434$.
+\item \textbf{Vóxel.} $\lfloor p_W/0{,}1\rfloor = (-307, 303, 26)$; el voto va al vóxel de centro $(-30{,}65;\ 30{,}35;\ 2{,}65)$\,m. Con las observaciones de otros barridos, ese vóxel acaba como \emph{edificio}.
+\end{enumerate}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ejemplo_punto.jpg}\caption{El punto del ejemplo (círculo amarillo) sobre la imagen de la cámara frontal y sobre su segmentación: cae en la fachada (naranja).}\end{figure}
+
+%=====================================================================
 \section{Resultados y discusión}
-Los tiempos de inferencia se midieron con GPU; la ejecución ROS~2 de la sec.~\ref{sec:ros} se hizo sin GPU. No existe verdad terreno semántica para esta secuencia, así que la calidad de las etiquetas se discute de forma cualitativa y con medidas indirectas.
+El sistema ROS~2 se ejecutó sin GPU y con una NVIDIA RTX 3070 (8\,GB) en Windows~11 con WSL2. No existe verdad terreno semántica para esta secuencia, así que la calidad de las etiquetas se discute de forma cualitativa y con medidas indirectas.
 
-\subsection{Error de la odometría}
+\subsection{Error de la odometría}\label{sec:ate}
 \begin{table}[H]\centering
 \begin{tabular}{lr}\toprule
 Recorrido evaluado & 641,8\,m en 559\,s\\
@@ -132,29 +358,44 @@ ATE (RMSE, tras alineación rígida) & 0,286\,m\\
 ATE medio / máximo & 0,212\,m / 1,086\,m\\
 Error relativo de traslación en tramos de 10\,m (media) & 0,085\,m\\
 \bottomrule\end{tabular}
-\caption{RKO-LIO frente a la trayectoria de referencia (\texttt{gt-tum}).}
+\caption{RKO-LIO frente a la trayectoria de referencia (\texttt{gt-tum}). El ATE mide la distancia entre la pose estimada y la real en cada instante; 0,29\,m en 642\,m es un 0,04\,\% del recorrido.}
 \end{table}
 \begin{figure}[H]\centering
 \begin{subfigure}{0.46\textwidth}\includegraphics[width=\linewidth]{trajectory.png}\caption{Trayectorias.}\end{subfigure}\hfill
 \begin{subfigure}{0.52\textwidth}\includegraphics[width=\linewidth]{ate.png}\caption{Error según la distancia.}\end{subfigure}
-\caption{Evaluación de la odometría en la secuencia completa.}
+\caption{Evaluación de la odometría en la secuencia completa: las trayectorias casi se superponen y el error no crece de forma sostenida.}
 \end{figure}
 
-\subsection{Sistema ROS 2 en el contenedor}\label{sec:ros}
-En una ejecución de 60\,s de secuencia con RViz se fusionaron 52 barridos (uno por segundo), 1,36 millones de puntos, de los que el 70\,\% recibió etiqueta directa de una cámara, en 488\,149 vóxeles. Esta ejecución se hizo \textbf{sin GPU}, con SegFormer-B0 y reproducción a 0,25$\times$ (245\,s en total): sin GPU el sistema no funciona en tiempo real. Con GPU el contenedor usa B2 y reproduce a velocidad real.
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_en_marcha.jpg}\caption{RViz durante la ejecución: mapa, segmentación de la cámara frontal y LiDAR proyectado.}\end{figure}
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_final.jpg}\caption{Mapa al final de la secuencia.}\end{figure}
+\subsection{Sistema ROS 2 en el contenedor: tiempos con y sin GPU}\label{sec:ros}
+Todas las ejecuciones procesan los primeros 60\,s de la secuencia con \texttt{./run\_docker.sh}. El tiempo es el de pared desde que arranca el nodo de mapa hasta que guarda el resultado, incluida la carga de los modelos.
+\begin{table}[H]\centering\small
+\begin{tabular}{lllrrr}\toprule
+Equipo & Segmentación & Reproducción & Tiempo & Barridos & Puntos etiquetados\\\midrule
+Sin GPU (CPU) & SegFormer-B0 & 0,25$\times$ & 245\,s & 52 & 70\,\%\\
+RTX 3070 & SegFormer-B2 & 1,0$\times$ & 70,8\,s & 55 & 70,8\,\%\\
+RTX 3070 & Híbrido (B2 + YOLO11 + SAM~2) & 1,0$\times$ & 73,8\,s & 55 & 71,0\,\%\\
+RTX 3070 & Híbrido (B2 + YOLO11 + SAM~2) & 0,3$\times$ & 212,3\,s & 55 & 70,6\,\%\\
+\bottomrule\end{tabular}
+\caption{Sistema ROS~2 completo en el contenedor (60\,s de secuencia, 1,44 millones de puntos y unos 455\,000 vóxeles con GPU).}\label{tab:ros}
+\end{table}
+\textbf{Sin GPU el sistema no funciona en tiempo real}: con B0 hay que reproducir a 0,25$\times$. \textbf{Con la RTX 3070 sí}: con B2 los 60\,s de secuencia se procesan en 70,8\,s, de los que unos 10\,s son el arranque (carga de modelos y espera de suscriptores), y cada barrido se fusiona en cuanto llegan sus imágenes. El porcentaje de puntos etiquetados no cambia con el modelo porque depende de la geometría (qué puntos ve alguna cámara), no de la segmentación.
+
+La GPU no llega a saturarse. Con B2 se segmentan 6 imágenes/s (tres cámaras a 2\,Hz) a 37\,ms cada una, así que la GPU trabaja en ráfagas (entre el 20 y el 65\,\% de uso según \texttt{nvidia-smi}) y la memoria ocupada sube de 1,0\,GB en reposo a 1,9\,GB. Con el híbrido el uso sube al 55--95\,\% y la memoria a 2,7\,GB. El límite es el ritmo de los sensores, no la GPU: se podrían segmentar más imágenes por segundo si hiciera falta.
+
+En estos 60\,s hay pocos objetos y el híbrido también sigue el ritmo, pero su coste crece con el número de detecciones, porque SAM~2 se ejecuta sobre cada caja: en una zona con más gente llega a 272\,ms por imagen, más de lo que permite el tiempo real (167\,ms con 6 imágenes/s). Por eso \texttt{run\_docker.sh} reproduce el modo híbrido a 0,5$\times$ por defecto.
+
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_hibrido_cam0.jpg}\caption{\topic{/cam0/semantic\_viz} en modo híbrido: YOLO11 + SAM~2 añaden personas (rojo) sobre SegFormer, pero también manchas de \emph{vehículo} (azul) en el suelo, un error del modelo de fondo.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_final.jpg}\caption{Mapa al final de una ejecución en RViz.}\end{figure}
 \begin{figure}[H]\centering
-\begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{ros_segmentacion_cam0.jpg}\caption{\texttt{/cam0/semantic\_viz}}\end{subfigure}\hfill
-\begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{ros_lidar_proyectado.jpg}\caption{\texttt{/semantic\_overlay}}\end{subfigure}
-\caption{Salidas intermedias publicadas por los nodos.}
+\begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{ros_segmentacion_cam0.jpg}\caption{\topic{/cam0/semantic\_viz}}\end{subfigure}\hfill
+\begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{ros_lidar_proyectado.jpg}\caption{\topic{/semantic\_overlay}}\end{subfigure}
+\caption{Salidas intermedias publicadas por los nodos: la segmentación de la imagen y los puntos LiDAR que han heredado su clase.}
 \end{figure}
-\begin{figure}[H]\centering\includegraphics[width=0.9\textwidth]{ros_mapa_cenital.jpg}\caption{Vista cenital en RViz del mapa construido con la odometría LIO.}\end{figure}
 
 \subsection{Mapa de la secuencia completa}
 Para ver la secuencia entera se usa el procesado por lotes con GPU. \textbf{A diferencia del sistema ROS~2, esta variante usa las nubes preprocesadas y la trayectoria de referencia del dataset.} Fusiona 583 barridos (16,1 millones de puntos) en 2,76 millones de vóxeles: 1,38 millones etiquetados directamente y 1,32 millones por propagación. La fusión tarda unos 17\,s, con la segmentación ya calculada.
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{mapa_bev.png}\caption{Mapa completo y confianza por vóxel.}\end{figure}
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{vistas_3d.png}\caption{Vistas 3D.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{mapa_bev.png}\caption{Mapa completo visto desde arriba (izquierda) y confianza por vóxel (derecha): el claustro y los patios se reconocen por la forma de las fachadas.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{vistas_3d.png}\caption{Vistas 3D del mapa.}\end{figure}
 \begin{figure}[H]\centering\includegraphics[width=\textwidth]{distribucion.png}\caption{Distribución de clases: dominan edificio (69,6\,\%) y suelo (25,9\,\%), coherente con un claustro.}\end{figure}
 
 \subsection{Ablación: sincronización y propagación}
@@ -168,8 +409,9 @@ $|t_i-t_s|$ máx. & Propagación & Puntos etiquetados & Vóxeles etiquetados & C
 \bottomrule\end{tabular}
 \caption{Con una imagen cada 0,5\,s, admitir hasta 0,26\,s de desfase triplica los puntos etiquetados, porque la pose compensa el movimiento.}
 \end{table}
+Con una tolerancia de 0,05\,s, la mayoría de los barridos no encuentra imagen y queda sin etiquetar. Subirla a 0,26\,s (la mitad del periodo entre imágenes más un margen) garantiza una imagen por barrido sin perder confianza media, porque la ecuación de la proyección ya compensa el movimiento. La propagación completa los huecos, pero con menor confianza.
 
-\subsection{Precisión geométrica y tiempos}
+\subsection{Precisión geométrica y tiempos de inferencia}
 En una calle sintética con etiquetas conocidas (\texttt{tests/test\_synthetic.py}) el 98,6\,\% de los vóxeles recibe la clase correcta. Esto valida la geometría y la fusión, no el modelo de segmentación.
 
 Para medir cuánto se pierde usando el modelo pequeño se comparó B0 con B2 en 93 imágenes. \textbf{Es una medida de acuerdo entre modelos, no de acierto.}
@@ -178,12 +420,12 @@ Para medir cuánto se pierde usando el modelo pequeño se comparó B0 con B2 en 
 edificio & cielo & suelo & persona & estructura & vehículo & media\\\midrule
 0,815 & 0,918 & 0,671 & 0,219 & 0,186 & 0,086 & 0,482\\\bottomrule
 \end{tabular}
-\caption{IoU de B0 respecto a B2 (coincidencia por píxel: 83,9\,\%).}
+\caption{IoU de B0 respecto a B2 (coincidencia por píxel: 83,9\,\%). Las clases grandes coinciden; las pequeñas, no.}
 \end{table}
-La inferencia en GPU tarda de mediana 35\,ms por imagen con B0 y 107\,ms con B2. El híbrido añade 359\,ms.
+En la primera medida, con otra GPU, la inferencia tardaba de mediana 35\,ms por imagen con B0 y 107\,ms con B2, y el híbrido añadía 359\,ms. En la RTX 3070, dentro del contenedor y sobre 30 imágenes de la cámara frontal, B2 tarda 37\,ms y el híbrido completo 272\,ms.
 
 \subsection{Híbrido YOLO + SAM 2 y fallos observados}\label{sec:hibrido}
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{hibrido.png}\caption{Las tres imágenes en las que más cambia el resultado (de 93).}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{hibrido.png}\caption{Las tres imágenes en las que más cambia el resultado al pasar de SegFormer al híbrido (de 93).}\end{figure}
 El híbrido solo cambia el 0,47\,\% de los píxeles. Recupera objetos concretos, como los bancos, pero también marca como \emph{persona} los \textbf{retratos pintados}: acierta en la apariencia y falla en el significado para un robot. Aquí la geometría 3D ayudaría a distinguirlos, porque son planos y están en una pared.
 
 La figura muestra también el fallo más grave de SegFormer: \textbf{la madera oscura de interiores se etiqueta como vehículo}. El modelo se entrenó con escenas de conducción y no conoce interiores. Algo parecido ocurre en escalones y bordillos.
@@ -191,15 +433,16 @@ La figura muestra también el fallo más grave de SegFormer: \textbf{la madera o
 \subsection{Limitaciones}
 \begin{itemize}
 \item Sin anotaciones 2D o 3D no se puede dar un mIoU real.
-\item Sin GPU NVIDIA el sistema funciona por debajo del tiempo real.
+\item Sin GPU NVIDIA el sistema funciona por debajo del tiempo real. Con GPU, el modo híbrido solo es de tiempo real en zonas con pocos objetos.
 \item El vocabulario de Cityscapes no cubre columnas, arcos, bancos ni cuadros.
 \item No hay cierre de bucle: la deriva de la odometría pasa al mapa.
 \item El mapa publicado en vivo no incluye propagación; solo el que se guarda al final.
 \item \texttt{rko\_lio} termina con una violación de segmento al apagar el \emph{launch}, después de guardado el mapa.
 \end{itemize}
 
+%=====================================================================
 \section{Conclusiones y trabajo futuro}
-El sistema genera un mapa 3D etiquetado a partir de sensores grabados, con odometría propia (0,29\,m de RMSE en 642\,m), dentro del contenedor del curso y con un solo comando. La geometría de la fusión es fiable; el factor que limita el resultado es el modelo de segmentación fuera de su dominio. La sincronización cámara--LiDAR tiene un efecto mayor de lo esperado en la cobertura.
+El sistema genera un mapa 3D etiquetado a partir de sensores grabados, con odometría propia (0,29\,m de RMSE en 642\,m), dentro del contenedor del curso y con un solo comando. Con una GPU de gama media funciona en tiempo real. La geometría de la fusión es fiable; el factor que limita el resultado es el modelo de segmentación fuera de su dominio. La sincronización cámara--LiDAR tiene un efecto mayor de lo esperado en la cobertura.
 
 Como trabajo futuro: anotar un conjunto de imágenes para medir mIoU; ajustar el modelo a este entorno o usar vocabulario abierto; rechazar detecciones incoherentes con la geometría (los retratos); añadir cierre de bucle; y aplicar el sistema a otro conjunto de datos.
 

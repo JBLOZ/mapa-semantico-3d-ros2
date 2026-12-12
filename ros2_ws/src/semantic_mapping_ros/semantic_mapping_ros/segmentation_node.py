@@ -4,7 +4,7 @@ Suscribe  /camN/image_raw        sensor_msgs/Image (bgr8)
 Publica   /camN/semantic         sensor_msgs/Image (mono8, id de clase unificada)
           /camN/confidence       sensor_msgs/Image (mono8, confianza*255)
           /camN/semantic_viz     sensor_msgs/Image (bgr8, imagen + máscara coloreada, para RViz/rqt)
-Parámetros: backend (segformer|yolo|yolo_sam|grounded_sam|hybrid), model, device (auto|cpu|cuda|mps).
+Parámetros: backend (segformer|yolo|yolo_sam|grounded_sam|hybrid), model, device (auto|cpu|cuda).
 """
 import cv2
 import numpy as np
