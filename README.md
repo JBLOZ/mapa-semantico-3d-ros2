@@ -13,6 +13,7 @@ Memoria: [memoria/memoria.pdf](memoria/memoria.pdf) · Guía paso a paso: [docs/
 ## Requisitos
 
 - Docker y la imagen del curso `robotica_inteligente_grado:latest`.
+- Probado en Linux y en Windows 11 con WSL2 (Docker Desktop con integración WSL).
 - GPU NVIDIA con `nvidia-container-toolkit` (recomendado). Sin GPU también funciona, más lento.
 - Unos 45 GB libres la primera vez (datos).
 
@@ -26,13 +27,22 @@ Construye la imagen, descarga los datos si faltan, procesa 60 s de secuencia y d
 `outputs/ros_run/` (`semantic_map.ply`, `summary.json`, `trajectory.txt`).
 
 El script detecta la GPU: con GPU usa SegFormer-B2 y reproduce a velocidad real; sin GPU, SegFormer-B0 a 0,25×.
+El modo híbrido con GPU se reproduce a 0,5× (con muchos objetos tarda hasta ~0,27 s por imagen). `RATE=...` lo cambia.
+
+Tiempos medidos (60 s de secuencia):
+
+| Equipo | Segmentación | Reproducción | Tiempo | Puntos etiquetados |
+|---|---|---|---|---|
+| Sin GPU | SegFormer-B0 | 0,25× | 245 s | 70 % |
+| RTX 3070 | SegFormer-B2 | 1,0× | 70,8 s | 70,8 % |
+| RTX 3070 | Híbrido | 1,0× | 73,8 s | 71,0 % |
 
 | Comando | Qué hace |
 |---|---|
 | `./run_docker.sh` | Experimento completo ROS 2 |
 | `DURATION=0 ./run_docker.sh` | Secuencia completa |
 | `BACKEND=hybrid ./run_docker.sh` | SegFormer + YOLO11 + SAM 2 (pesos descargados la primera vez) |
-| `./run_rviz.sh` | Igual, viendo RViz por VNC en `localhost:5900` (contraseña `ros`) |
+| `./run_rviz.sh` | Igual, viendo RViz: en WSL2 abre la ventana en Windows (WSLg); si no, por VNC en `localhost:5900` (contraseña `ros`, o `VNC=1`) |
 | `./eval_lio.sh` | Odometría en toda la secuencia y su error frente a la referencia |
 
 `BACKEND` admite `segformer`, `yolo`, `yolo_sam`, `grounded_sam` e `hybrid`.

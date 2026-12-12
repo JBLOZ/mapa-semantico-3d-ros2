@@ -63,6 +63,7 @@ class SemanticMapper(Node):
         self._pend_conf = {}
         self.clouds = deque()                            # (t, xyz, wall_recibido)
         self.finished = False
+        self.last_seg_wall = time.time()                 # última imagen segmentada recibida (reloj de pared)
         self.stats = {"scans_used": 0, "scans_no_pose": 0, "points": 0, "points_labeled": 0}
         self.t_start = time.time()
 
@@ -95,6 +96,7 @@ class SemanticMapper(Node):
 
     def on_sem(self, i, m: Image):
         t = stamp_to_sec(m.header.stamp)
+        self.last_seg_wall = time.time()
         conf = self._pend_conf.pop((i, round(t, 6)), None)
         self.seg[i].append([t, msg_to_image(m).copy(), conf])
 
@@ -119,8 +121,10 @@ class SemanticMapper(Node):
 
     def _ready(self, t, wall):
         """¿Han llegado ya las imágenes segmentadas de t±dt de todas las cámaras (o se agotó la espera)?"""
-        if time.time() - wall > self.max_wait or self.finished:
+        if time.time() - wall > self.max_wait:
             return True
+        if self.finished and time.time() - self.last_seg_wall > 3.0:
+            return True   # secuencia terminada y la segmentación ya no tiene imágenes pendientes
         for i in range(3):
             if not self.seg[i] or self.seg[i][-1][0] < t + self.max_img_dt:
                 return False

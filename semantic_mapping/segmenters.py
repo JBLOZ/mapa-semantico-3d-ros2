@@ -193,6 +193,7 @@ class HybridSegmenter(Segmenter):
 
     def __init__(self, semantic: Segmenter, instances: Segmenter, min_inst_conf=0.4):
         self.sem, self.inst, self.min_conf = semantic, instances, min_inst_conf
+        self.device = getattr(semantic, "device", None)
 
     def __call__(self, image_rgb):
         lab, conf = self.sem(image_rgb)

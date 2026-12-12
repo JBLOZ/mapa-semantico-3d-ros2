@@ -1,6 +1,6 @@
 # ROS 2 Jazzy + PyTorch sobre la imagen del curso (Ubuntu 24.04 + ROS 2 Jazzy + rko_lio).
 #   GPU NVIDIA (por defecto): PyTorch con CUDA. Sin GPU: --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu
-# Necesita la imagen del curso (aporta ROS 2 Jazzy, rko_lio, Xvfb y x11vnc).
+# Necesita la imagen del curso (aporta ROS 2 Jazzy y rko_lio). Xvfb y x11vnc (para run_rviz.sh) se instalan aquí.
 ARG BASE=robotica_inteligente_grado:latest
 FROM ${BASE}
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
@@ -9,7 +9,8 @@ USER root
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-pip python3-scipy python3-numpy python3-opencv python3-yaml \
-        ros-jazzy-rviz2 ros-jazzy-tf2-ros ros-jazzy-rqt-image-view \
+        ros-jazzy-rviz2 ros-jazzy-tf2-ros ros-jazzy-rqt-image-view ros-jazzy-rqt-graph \
+        xvfb x11vnc \
     && rm -rf /var/lib/apt/lists/*
 
 # PyTorch (CUDA o CPU según TORCH_INDEX) + transformers (SegFormer, SAM, Grounding DINO) + ultralytics (YOLO11, SAM 2).

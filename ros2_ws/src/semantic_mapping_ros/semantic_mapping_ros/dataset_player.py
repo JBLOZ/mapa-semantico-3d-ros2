@@ -82,11 +82,26 @@ class DatasetPlayer(Node):
                     ev.append((t, f"img{i}", f))
         ev.sort(key=lambda e: e[0])
         self.ev, self.k, self.t0, self.done = ev, 0, t0, False
-        self.wall0 = time.time() + 3.0   # margen para que los demás nodos se descubran antes del primer scan
+        # No empezamos hasta que la segmentación esté suscrita (cargar el modelo puede tardar, sobre todo la
+        # primera vez que se descarga): si no, las primeras imágenes se pierden y esos scans quedan sin etiquetar.
+        self.wait_subs = p("wait_for_subscribers", 300.0).value   # s máx. de espera (0 = no esperar)
+        self.t_created = time.time()
+        self.wall0 = None
         self.get_logger().info(f"{len(ev)} eventos en {t1 - t0:.0f} s de secuencia, rate={self.rate}")
         self.create_timer(0.01, self.tick)
 
+    def _subscribers_ready(self):
+        subs = [pub.get_subscription_count() for pub in self.pub_img]
+        subs.append((self.pub_imu if self.lio else self.pub_pc).get_subscription_count())
+        return min(subs) > 0
+
     def tick(self):
+        if self.wall0 is None:
+            waited = time.time() - self.t_created
+            if waited < self.wait_subs and not self._subscribers_ready():
+                return
+            self.wall0 = time.time() + 2.0   # margen para que el descubrimiento termine antes del primer scan
+            self.get_logger().info(f"Suscriptores listos tras {waited:.0f} s: empieza la reproducción")
         now = (time.time() - self.wall0) * self.rate
         while self.k < len(self.ev) and self.ev[self.k][0] - self.t0 <= now:
             t, kind, data = self.ev[self.k]
