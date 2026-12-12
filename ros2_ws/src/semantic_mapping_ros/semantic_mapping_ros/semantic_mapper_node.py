@@ -17,12 +17,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 import rclpy
+from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import Image, PointCloud2
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
+from scipy.spatial.transform import Rotation
+from tf2_ros import StaticTransformBroadcaster
 
 from semantic_mapping.calib import load_config
 from semantic_mapping.fusion import SemanticVoxelMap, voxel_downsample
@@ -81,6 +84,27 @@ class SemanticMapper(Node):
         self.create_timer(0.5, self.process)
         self.create_timer(self.publish_period, self.publish_map)
         self.last_overlay = 0.0
+        self._publish_static_tf()
+
+    def _publish_static_tf(self):
+        """Publica en /tf_static la calibración del sensor (LiDAR -> cámaras, IMU y base), para RViz y view_frames.
+        Los frames de las cámaras se llaman como en las imágenes (cam0, cam1, cam2)."""
+        root = self.labeler.pose_frame
+        names = {c.label: c.folder for c in self.labeler.sensor.cameras}
+        msgs = []
+        for child in ["base", "lidar", "imu", *names]:
+            if child == root:
+                continue
+            T = self.labeler.sensor.T(root, child)          # T_root_child
+            m = TransformStamped()
+            m.header.stamp = self.get_clock().now().to_msg()
+            m.header.frame_id, m.child_frame_id = root, names.get(child, child)
+            t, q = T[:3, 3], Rotation.from_matrix(T[:3, :3]).as_quat()
+            m.transform.translation.x, m.transform.translation.y, m.transform.translation.z = map(float, t)
+            m.transform.rotation.x, m.transform.rotation.y, m.transform.rotation.z, m.transform.rotation.w = map(float, q)
+            msgs.append(m)
+        self.static_tf = StaticTransformBroadcaster(self)
+        self.static_tf.sendTransform(msgs)
 
     # ------------------------------------------------------------------ entrada
     def on_odom(self, m: Odometry):
