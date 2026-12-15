@@ -36,6 +36,8 @@ Tiempos medidos (60 s de secuencia):
 | Sin GPU | SegFormer-B0 | 0,25× | 245 s | 70 % |
 | RTX 3070 | SegFormer-B2 | 1,0× | 70,8 s | 70,8 % |
 | RTX 3070 | Híbrido | 1,0× | 73,8 s | 71,0 % |
+| RTX 3060 portátil | SegFormer-B2 | 1,0× | 106,8 s | 64,8 % |
+| RTX 3060 portátil | Híbrido | 0,5× | 184,2 s | 64,2 % |
 
 | Comando | Qué hace |
 |---|---|
@@ -46,6 +48,8 @@ Tiempos medidos (60 s de secuencia):
 | `./eval_lio.sh` | Odometría en toda la secuencia y su error frente a la referencia |
 
 `BACKEND` admite `segformer`, `yolo`, `yolo_sam`, `grounded_sam` e `hybrid`.
+
+En [`videos/`](videos/) hay dos grabaciones de `./run_rviz.sh` en una RTX 3060: `ros2_segformer.mp4` (modo por defecto) y `ros2_hibrido.mp4` (`BACKEND=hybrid`).
 
 ## Nodos
 

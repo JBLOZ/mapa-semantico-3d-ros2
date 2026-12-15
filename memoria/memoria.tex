@@ -184,8 +184,8 @@ Tópico & Tipo & Contenido\\\midrule
 \end{table}
 
 \subsection{El sistema en marcha: evidencias de las herramientas de ROS~2}
-La figura~\ref{fig:rqt} es el grafo real que muestra \texttt{rqt\_graph} (vista \emph{Nodes/Topics (active)}) con el sistema en marcha dentro del contenedor. Coincide con el diseño: los óvalos son nodos y los rectángulos, tópicos.
-\begin{figure}[H]\centering\includegraphics[width=0.92\textwidth]{ros_rqt_graph.png}\caption{\texttt{rqt\_graph} durante una ejecución con GPU: \texttt{dataset\_player} alimenta a la segmentación (\topic{/camN/image\_raw}) y a \texttt{rko\_lio} (\topic{/imu/data}, \topic{/lidar/raw}); ambos alimentan a \texttt{semantic\_mapper\_node}, que publica \topic{/semantic\_map} y \topic{/semantic\_overlay}.}\label{fig:rqt}\end{figure}
+La figura~\ref{fig:rqt} es el grafo real que muestra \texttt{rqt\_graph} (vista \emph{Nodes only}) con el sistema en marcha dentro del contenedor. Coincide con el diseño: los óvalos son nodos y cada flecha es un tópico, con su nombre encima.
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rqt_graph.png}\caption{\texttt{rqt\_graph} durante una ejecución con GPU: \texttt{dataset\_player} alimenta a la segmentación (\topic{/camN/image\_raw}) y a \texttt{rko\_lio} (\topic{/imu/data}, \topic{/lidar/raw}); los dos alimentan a \texttt{semantic\_mapper\_node} con la clase y la confianza de cada cámara y con la odometría. Los \texttt{transform\_listener} son los oyentes de TF que crean los nodos. \topic{/semantic\_map} no aparece porque esta vista oculta los tópicos que solo lee RViz.}\label{fig:rqt}\end{figure}
 
 \begin{figure}[H]\centering\includegraphics[width=0.95\textwidth]{ros_tf_frames.png}\caption{Árbol TF obtenido con \texttt{ros2 run tf2\_tools view\_frames}. \texttt{rko\_lio} publica \texttt{map}$\to$\texttt{lidar} a unos 8--10\,Hz; el nodo de mapa publica como estáticas (\emph{rate} 10\,000, sin historial) las posiciones de las cámaras, la IMU y la base respecto al LiDAR.}\label{fig:tf}\end{figure}
 
@@ -205,7 +205,14 @@ Tópico & Frecuencia nominal & Medida con \texttt{ros2 topic hz}\\\midrule
 
 \begin{figure}[H]\centering\includegraphics[width=0.75\textwidth]{ros_rqt_image_view.jpg}\caption{\texttt{rqt\_image\_view} mostrando \topic{/cam0/semantic\_viz}: suelo en morado, fachadas en naranja, cielo en azul y una persona en rojo.}\end{figure}
 
-\texttt{ros2 node info /semantic\_mapper\_node} confirma sus interfaces y el servicio funciona desde otra terminal:
+Desde otra terminal dentro del contenedor se listan los nodos y los tópicos activos (fig.~\ref{fig:ros_cli}), y \texttt{ros2 node info} confirma las interfaces del nodo de mapa: se suscribe a la segmentación de las tres cámaras y a la odometría, publica el mapa y ofrece el servicio \texttt{save\_map}.
+\begin{figure}[H]\centering
+\begin{subfigure}[t]{0.36\textwidth}\includegraphics[width=\linewidth]{ros_node_list.png}\\[2mm]\includegraphics[width=\linewidth]{ros_save_map.png}\caption{Nodos y servicio \texttt{save\_map}.}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.6\textwidth}\includegraphics[width=\linewidth]{ros_topic_list.png}\caption{Tópicos con su tipo de mensaje.}\end{subfigure}\\[3mm]
+\begin{subfigure}{0.9\textwidth}\includegraphics[width=\linewidth]{ros_node_info.png}\caption{\texttt{ros2 node info /semantic\_mapper\_node}.}\end{subfigure}
+\caption{Herramientas de línea de comandos de ROS~2 con el sistema en marcha (RTX 3060, modo SegFormer). Además de los cuatro nodos del sistema aparecen \texttt{rviz} y el propio \texttt{rqt\_graph}.}\label{fig:ros_cli}
+\end{figure}
+El servicio funciona igual desde otra terminal:
 \begin{lstlisting}[style=sh]
 $ ros2 service call /semantic_mapper_node/save_map std_srvs/srv/Trigger
 response:
@@ -258,7 +265,8 @@ ros2 service call /semantic_mapper_node/save_map std_srvs/srv/Trigger
 Estos comandos son exactamente los que se usaron para obtener las figuras y la tabla~\ref{tab:hz}.
 
 \subsection{Qué se ve en RViz}
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_gpu.jpg}\caption{RViz con la configuración del paquete. Arriba a la izquierda, \topic{/semantic\_overlay}: los puntos LiDAR del barrido actual pintados con su clase sobre la cámara frontal. Debajo, \topic{/cam0/semantic\_viz}. A la derecha, \topic{/semantic\_map} visto desde arriba: fachadas en naranja y suelo en morado; los puntos blancos son el barrido actual (\topic{/rko\_lio/frame}).}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_gpu.jpg}\caption{RViz con la configuración del paquete. Arriba a la izquierda, \topic{/cam0/semantic\_viz}: la segmentación de la cámara frontal. Debajo, \topic{/semantic\_overlay}: los puntos LiDAR del barrido actual pintados con su clase sobre esa cámara. A la derecha, \topic{/semantic\_map} visto desde arriba al terminar los 60\,s: fachadas en naranja y suelo en morado. Los anillos blancos son el último barrido (\topic{/rko\_lio/frame}) y los huecos rectangulares junto a la fachada, los bancos.}\end{figure}
+Hay dos vídeos de la ejecución en la carpeta \texttt{videos/} del repositorio: \texttt{ros2\_segformer.mp4} (modo por defecto, tiempo real) y \texttt{ros2\_hibrido.mp4} (SegFormer + YOLO11 + SAM~2, a 0,5$\times$). En los dos se ve el mapa crecer en RViz barrido a barrido.
 
 %=====================================================================
 \section{Metodología e implementación}\label{sec:metodo}
@@ -273,7 +281,25 @@ SegFormer devuelve para cada píxel la clase de mayor probabilidad y esa probabi
 \begin{figure}[H]\centering\includegraphics[width=0.95\textwidth]{segmentacion.png}\\\includegraphics[width=0.6\textwidth]{leyenda.png}\caption{Segmentación con SegFormer-B2 y vocabulario de colores.}\end{figure}
 \begin{figure}[H]\centering\includegraphics[width=0.95\textwidth]{confianza.png}\caption{Confianza por píxel (claro = alta). La confianza baja se concentra en las fronteras entre clases, donde el modelo duda; por eso esos puntos votan con menos peso.}\end{figure}
 
-El modo \texttt{hybrid} mantiene SegFormer para el fondo y pega encima las instancias de YOLO11, recortadas con SAM~2, cuando su confianza supera 0,4. Así recupera objetos pequeños (personas, bancos) que SegFormer suaviza.
+\subsubsection*{Por qué un modelo híbrido}
+En segmentación se distinguen dos tipos de clase. Las de \emph{fondo} (en inglés, \emph{stuff}) no tienen forma ni número definido: fachada, suelo, cielo, vegetación. Las de \emph{objeto} (\emph{things}) son cosas contables con un contorno claro: personas, coches, bancos, señales. Ningún modelo por sí solo hace bien las dos:
+\begin{itemize}
+\item \textbf{SegFormer} clasifica cada píxel, así que cubre toda la imagen, y es muy fiable en el fondo. Pero redimensiona la imagen a $1024\times1024$ y su salida tiene un cuarto de esa resolución ($256\times256$), que se amplía de nuevo a $1440\times1080$. Cada celda de salida cubre unos $6\times4$ píxeles de la imagen original: los bordes salen suavizados y un objeto pequeño o lejano se pierde o se mezcla con el fondo. Además, sus 19 clases de Cityscapes no incluyen bancos.
+\item \textbf{YOLO11-seg} detecta instancias de las 80 clases de COCO (entre ellas persona, coche, bicicleta, banco y señal de stop) y da una caja y una confianza por objeto. Es un detector: encuentra objetos pequeños, pero no etiqueta el fondo, porque COCO no tiene fachada ni suelo. Sus máscaras salen de una red a baja resolución y tienen el borde tosco.
+\item \textbf{SAM~2} no sabe qué es cada cosa, pero, dada una caja, recorta la silueta del objeto con mucha precisión.
+\end{itemize}
+El modo \texttt{hybrid} une las tres piezas, cada una en lo que hace bien: SegFormer pone la clase de fondo en todos los píxeles; YOLO11 dice \emph{qué} objetos hay y \emph{dónde} (su caja); SAM~2 recorta su silueta a partir de esa caja. Las máscaras con confianza de YOLO mayor o igual que 0,4 \emph{sustituyen} a SegFormer en sus píxeles, y la confianza del píxel pasa a ser la mayor de las dos. Se sustituye en lugar de promediar porque, dentro de la silueta de un objeto detectado, el detector es más fiable que la clase suavizada del fondo.
+\begin{table}[H]\centering\small
+\begin{tabular}{lccc}\toprule
+ & SegFormer-B2 & YOLO11 + SAM~2 & Híbrido\\\midrule
+Fondo (edificio, suelo, cielo) & sí & no & sí (SegFormer)\\
+Objetos pequeños, silueta precisa & no & sí & sí (YOLO + SAM~2)\\
+Bancos & no (sin clase) & sí & sí\\
+Tiempo por imagen (RTX 3070) & 37\,ms & --- & 272\,ms\\
+\bottomrule\end{tabular}
+\caption{Qué aporta cada modelo. El tiempo del híbrido incluye SegFormer y crece con el número de objetos, porque SAM~2 se ejecuta sobre cada caja.}
+\end{table}
+Sobre 93 imágenes de la secuencia, el híbrido cambia solo el 0,47\,\% de los píxeles: el fondo es el mismo y lo que cambia son los objetos. Los píxeles de \emph{persona} aumentan un 63\,\% (de 539\,569 a 878\,835) y los de \emph{vehículo} bajan un 3\,\% (de 2\,585\,007 a 2\,500\,759), porque las personas detectadas sustituyen algunas de las manchas de vehículo de SegFormer. El precio es el tiempo: por eso la opción por defecto en tiempo real es SegFormer solo, y el híbrido se reproduce a 0,5$\times$. En la sec.~\ref{sec:hibrido} se ven sus aciertos (bancos) y sus fallos (retratos).
 \begin{lstlisting}[style=py,caption={Segmentador híbrido (\texttt{segmenters.py}).}]
 def __call__(self, image_rgb):
     lab, conf = self.sem(image_rgb)        # SegFormer: clase de fondo en cada píxel
@@ -292,18 +318,85 @@ Cada barrido se toma en $t_s$ y cada imagen en $t_i$, con el robot en movimiento
 \begin{equation}
 p_{cam} = T_{cam\,L}\; T_{WL}(t_i)^{-1}\; T_{WL}(t_s)\; p ,
 \end{equation}
-donde $T_{WL}(t)$ es la pose del LiDAR en el mundo, interpolada linealmente en posición y con SLERP en orientación, y $T_{cam\,L}$ es la calibración. Después se aplica el modelo \emph{fisheye} de Kannala-Brandt (\texttt{cv2.fisheye.projectPoints}). Se descartan los puntos detrás de la cámara, fuera de $\pm80^\circ$, a menos de 0,5\,m o a más de 50\,m, y los que caen a menos de 20 píxeles del borde.
+donde $T_{WL}(t)$ es la pose del LiDAR en el mundo, interpolada linealmente en posición y con SLERP en orientación, y $T_{cam\,L}$ es la calibración. Después, el punto ya expresado en el frame de la cámara se lleva al píxel con el modelo \emph{fisheye} (sec.~\ref{sec:fisheye}).
 \begin{figure}[H]\centering\includegraphics[width=\textwidth]{proyeccion.png}\caption{Puntos LiDAR proyectados en la cámara frontal: coloreados por distancia (izquierda) y por la clase heredada (derecha).}\end{figure}
 
-\subsection{Oclusiones}
-El LiDAR y las cámaras no están en el mismo sitio, así que algunos puntos que ve el LiDAR están tapados para la cámara (por ejemplo, la pared detrás de una columna). Si no se filtran, heredarían la clase del objeto que los tapa. Se construye un \emph{z-buffer} (la profundidad mínima por píxel) a un cuarto de resolución, se rellenan sus huecos con un filtro de mínimo $5\times5$ y se descartan los puntos más lejanos que ese valor más una tolerancia del 5\,\% + 0,3\,m. En un barrido de ejemplo se descartan 621 de unos 20\,500 puntos (3\,\%).
+\subsection{El modelo de cámara \emph{fisheye}}\label{sec:fisheye}
+\paragraph{Por qué no sirve el modelo de cámara normal.} Una cámara convencional se describe con el modelo estenopeico (\emph{pinhole}): un punto $(x, y, z)$ del frame de la cámara cae en el píxel
+\begin{equation}
+u = f_x\,\frac{x}{z} + c_x, \qquad v = f_y\,\frac{y}{z} + c_y .
+\end{equation}
+Si $\theta$ es el ángulo entre el rayo del punto y el eje óptico, su distancia al centro de la imagen es $r = f\tan\theta$. Para ángulos pequeños funciona, pero $\tan\theta$ crece sin límite y vale infinito a $90^\circ$. Con la focal de nuestras cámaras ($f\approx698$\,px), un punto a $80^\circ$ caería a $698\tan80^\circ\approx3960$\,px del centro, cuando la imagen solo mide 1440 de ancho. Un modelo así no puede describir una lente de $160^\circ$.
+
+\paragraph{El modelo de Kannala-Brandt.} Las cámaras de Oxford Spires son \emph{fisheye} y su calibración usa el modelo de Kannala-Brandt, el que implementa \texttt{cv2.fisheye}. En lugar de la tangente, la distancia al centro crece casi en proporción al ángulo, corregida por un polinomio:
+\begin{equation}
+\theta_d = \theta\,(1 + k_1\theta^2 + k_2\theta^4 + k_3\theta^6 + k_4\theta^8), \qquad
+u = f_x\,\theta_d\,\frac{x}{\rho} + c_x, \qquad v = f_y\,\theta_d\,\frac{y}{\rho} + c_y ,
+\end{equation}
+con $\theta = \operatorname{atan2}(\rho, z)$ y $\rho = \sqrt{x^2+y^2}$. Los cuatro coeficientes $k_1\ldots k_4$ son los \texttt{extra\_params} de \texttt{configs/oxford\_spires.yaml}; son pequeños (en torno a $-0{,}04$ el mayor) porque la lente ya está diseñada para que $r$ sea casi proporcional a $\theta$, y solo corrigen la diferencia. La figura~\ref{fig:fisheye} compara los dos modelos con la calibración real de la cámara frontal: con el \emph{fisheye}, el borde lateral de la imagen (720\,px) corresponde a $62^\circ$, el superior (540\,px) a $45^\circ$ y la esquina (900\,px) a $82^\circ$. Los $160^\circ$ de campo de visión se alcanzan, por tanto, en la diagonal.
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=0.1cm,y=0.004cm,font=\scriptsize,>=Latex]
+\draw[->] (0,0) -- (93,0) node[right]{$\theta$ (grados)};
+\draw[->] (0,0) -- (0,1350) node[above right]{$r$ (píxeles desde el centro)};
+\foreach \t in {0,20,40,60,80} \draw (\t,0) -- (\t,-25) node[below]{\t};
+\foreach \r in {0,400,800,1200} \draw (0,\r) -- (-1.5,\r) node[left]{\r};
+\draw[dashed,gray] (0,540) -- (88,540) node[right]{borde superior (540)};
+\draw[dashed,gray] (0,720) -- (88,720) node[right]{borde lateral (720)};
+\draw[dashed,gray] (0,900) -- (88,900) node[right]{esquina (900)};
+\draw[thick,red,domain=0:61,samples=60] plot (\x,{698*tan(\x)}) node[above]{estenopeico: $f\tan\theta$};
+\draw[thick,blue,domain=0:85,samples=80] plot (\x,{698*(\x*pi/180)*(1-0.0411*(\x*pi/180)^2-0.00242*(\x*pi/180)^4+0.0034*(\x*pi/180)^6-0.00185*(\x*pi/180)^8)});
+\node[blue,below right] at (42,480) {\emph{fisheye}: $f\,\theta_d$};
+\end{tikzpicture}
+\caption{Distancia al centro de la imagen según el ángulo del punto, con la calibración de la cámara frontal. El modelo estenopeico se dispara a partir de $60^\circ$; el \emph{fisheye} crece casi en línea recta y cubre hasta la esquina de la imagen.}\label{fig:fisheye}
+\end{figure}
+
+\paragraph{Por qué no rectificamos las imágenes.} Otra opción sería «enderezar» cada imagen a una cámara normal y usar después el modelo estenopeico. Con $160^\circ$ eso obliga a recortar gran parte del campo de visión o a estirar mucho los bordes. Preferimos lo contrario: segmentar la imagen original y proyectar los puntos con el modelo \emph{fisheye}. No se pierde campo de visión ni se interpola la imagen, y la proyección es exacta según la calibración. A cambio, SegFormer ve las líneas rectas curvadas, algo que no aparece en Cityscapes; es parte de la diferencia de dominio que comentamos en los resultados.
+
+\paragraph{Filtros antes de proyectar.} En \texttt{projection.py} se descartan:
+\begin{itemize}
+\item los puntos detrás de la cámara ($z \le 0$): el modelo \emph{fisheye} admite ángulos de más de $90^\circ$ y los proyectaría igualmente dentro de la imagen, en un píxel equivocado;
+\item los que están fuera de $\pm80^\circ$ (la mitad del campo de visión): ahí el polinomio se extrapola fuera de la zona calibrada;
+\item los que están a menos de 0,5\,m (suelen ser partes del propio robot o de quien lo lleva) o a más de 50\,m (en la imagen ocupan muy pocos píxeles y su etiqueta es poco fiable);
+\item los que caen a menos de 20 píxeles del borde, donde la distorsión es mayor y la imagen más oscura.
+\end{itemize}
+
+\subsection{Oclusiones: el \emph{z-buffer}}
+\paragraph{El problema.} La proyección lleva cada punto a un píxel, pero no comprueba si la cámara lo ve de verdad. Si el LiDAR y la cámara mirasen exactamente desde el mismo sitio, todo punto medido por el LiDAR sería visible para la cámara. No es así por dos motivos: la cámara frontal está a unos 10\,cm del LiDAR, y sobre todo la imagen puede tomarse hasta 0,26\,s antes o después del barrido, tiempo en el que el robot (a 1,15\,m/s de media) se desplaza hasta 30\,cm. Desde el punto de vista de la cámara, un punto de la pared que el LiDAR ve junto a una columna puede quedar detrás de ella (fig.~\ref{fig:oclusion}). Proyectado, ese punto cae en un píxel de la columna y heredaría su clase: la pared quedaría etiquetada como lo que tiene delante. En los bordes de los objetos es justo donde más importa, porque es donde las clases cambian.
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\scriptsize,>=Latex,scale=1.3]
+\fill[orange!35] (-2.6,3) rectangle (2.6,3.25); \node at (-1.9,3.4) {pared};
+\fill[gray!60] (-0.25,1.6) rectangle (0.25,2.0); \node[left] at (-0.3,2.1) {columna};
+\draw[green!50!black,thick,->] (0.9,0) -- (0.4,3);
+\draw[red,thick,dashed,->] (-0.6,0) -- (0.4,3);
+\fill (0.4,3) circle (1.5pt) node[above right] {$P$};
+\fill[red] (-0.067,1.6) circle (1.5pt) node[left=3pt,red] {la cámara ve esto};
+\node[draw,fill=blue!10,minimum width=0.6cm] at (-0.6,-0.2) {cámara};
+\node[draw,fill=blue!10,minimum width=0.6cm] at (0.9,-0.2) {LiDAR};
+\node[green!50!black,right,align=left] at (0.75,1.0) {el LiDAR\\mide $P$};
+\end{tikzpicture}
+\caption{Vista desde arriba (separación exagerada). El LiDAR mide el punto $P$ de la pared, pero desde la cámara el rayo hacia $P$ choca antes con la columna. Sin filtrar, $P$ heredaría la clase de la columna.}\label{fig:oclusion}
+\end{figure}
+
+\paragraph{La idea.} Es la misma técnica que usan los gráficos por ordenador para decidir qué se dibuja delante: un \emph{z-buffer} guarda, para cada píxel, la profundidad del punto más cercano que cae en él. Un punto solo se acepta si no hay otro claramente más cerca de la cámara en ese mismo píxel; si lo hay, está tapado y se descarta.
+
+\paragraph{El problema del LiDAR disperso y cómo se resuelve.} Aplicado píxel a píxel, el \emph{z-buffer} casi no funciona: en un barrido típico unos 20\,000 puntos caen en una imagen de 1,56 millones de píxeles, es decir, hay punto en el 1,3\,\% de los píxeles. Un punto de la pared casi siempre cae en un píxel donde no ha caído ningún punto de la columna, así que no se detecta que está tapado. Por eso se hacen dos cosas:
+\begin{enumerate}
+\item El \emph{z-buffer} se calcula a \textbf{un cuarto de resolución} ($360\times270$ celdas): cada celda reúne $4\times4$ píxeles y es más probable que contenga algún punto.
+\item Se aplica un \textbf{filtro de mínimo de $5\times5$} celdas (\texttt{cv2.erode}, que con números reales da el mínimo local). Cada celda pasa a tener la profundidad más cercana de su entorno, unos $20\times20$ píxeles de la imagen. Así, la superficie cercana «tapa» los huecos que el LiDAR deja entre sus puntos.
+\end{enumerate}
+
+\paragraph{La tolerancia.} Comparar con «la profundidad mínima del entorno» también afecta a puntos que sí son visibles: en una pared vista en diagonal o en el suelo, los puntos de una misma celda ampliada están a distancias algo distintas aunque sean la misma superficie. Por eso un punto se acepta si su profundidad $d$ cumple
+\begin{equation}
+d \le z_{\min}\,(1 + 0{,}05) + 0{,}3\ \text{m}.
+\end{equation}
+La parte relativa (5\,\%) absorbe esas diferencias, que crecen con la distancia; la absoluta (0,3\,m) cubre el ruido del LiDAR y los pequeños errores de calibración y de pose. Un punto que está más de eso por detrás de la superficie más cercana está, con seguridad, detrás de otro objeto. En un barrido de ejemplo se descartan 621 de unos 20\,500 puntos (3\,\%), concentrados en los bordes de los arcos y de las columnas (fig.~\ref{fig:zbuffer}). Pocos puntos, pero justo los que más errores causarían.
 \begin{lstlisting}[style=py,caption={Z-buffer (\texttt{projection.py}).}]
 zbuf = np.full(zh * zw, np.inf, dtype=np.float32)
 np.minimum.at(zbuf, zv * zw + zu, d)            # profundidad mínima en cada celda
 zbuf = cv2.erode(zbuf.reshape(zh, zw), np.ones((5, 5)))   # mínimo local: rellena huecos
 vis = d <= zbuf[zv, zu] * (1 + 0.05) + 0.3      # visible si no hay nada claramente delante
 \end{lstlisting}
-\begin{figure}[H]\centering\includegraphics[width=0.75\textwidth]{zbuffer.png}\caption{En rojo, puntos descartados por oclusión: están detrás de otra superficie vista por la cámara.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.75\textwidth]{zbuffer.png}\caption{En rojo, puntos descartados por oclusión: están detrás de otra superficie vista por la cámara.}\label{fig:zbuffer}\end{figure}
 
 \subsection{Fusión y propagación}
 El mapa se divide en vóxeles de 10\,cm. Cada observación vota su clase con peso $w = c/(1+d/10)$, donde $c$ es la confianza 2D y $d$ la distancia en metros: los puntos lejanos, peor resueltos en la imagen, cuentan menos. Si varias cámaras ven el mismo punto gana la observación de mayor peso. La clase final de un vóxel es la más votada y su confianza, la fracción de votos que obtiene. Al guardar, los vóxeles que ninguna cámara vio reciben la clase mayoritaria de sus vecinos etiquetados en un radio de 0,5\,m, con la mitad de confianza.
@@ -368,16 +461,20 @@ Error relativo de traslación en tramos de 10\,m (media) & 0,085\,m\\
 
 \subsection{Sistema ROS 2 en el contenedor: tiempos con y sin GPU}\label{sec:ros}
 Todas las ejecuciones procesan los primeros 60\,s de la secuencia con \texttt{./run\_docker.sh}. El tiempo es el de pared desde que arranca el nodo de mapa hasta que guarda el resultado, incluida la carga de los modelos.
-\begin{table}[H]\centering\small
+\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{lllrrr}\toprule
 Equipo & Segmentación & Reproducción & Tiempo & Barridos & Puntos etiquetados\\\midrule
 Sin GPU (CPU) & SegFormer-B0 & 0,25$\times$ & 245\,s & 52 & 70\,\%\\
 RTX 3070 & SegFormer-B2 & 1,0$\times$ & 70,8\,s & 55 & 70,8\,\%\\
 RTX 3070 & Híbrido (B2 + YOLO11 + SAM~2) & 1,0$\times$ & 73,8\,s & 55 & 71,0\,\%\\
 RTX 3070 & Híbrido (B2 + YOLO11 + SAM~2) & 0,3$\times$ & 212,3\,s & 55 & 70,6\,\%\\
+RTX 3060 portátil & SegFormer-B2 & 1,0$\times$ & 106,8\,s & 50 & 64,8\,\%\\
+RTX 3060 portátil & Híbrido (B2 + YOLO11 + SAM~2) & 0,5$\times$ & 184,2\,s & 54 & 64,2\,\%\\
 \bottomrule\end{tabular}
-\caption{Sistema ROS~2 completo en el contenedor (60\,s de secuencia, 1,44 millones de puntos y unos 455\,000 vóxeles con GPU).}\label{tab:ros}
+\caption{Sistema ROS~2 completo en el contenedor (60\,s de secuencia, 1,44 millones de puntos y unos 455\,000 vóxeles con GPU). Las dos últimas filas son las ejecuciones de los vídeos y de las capturas de este documento.}\label{tab:ros}
 \end{table}
+En un portátil con una RTX 3060 de 6\,GB el sistema también funciona en tiempo real, aunque con algo de margen menos: con B2 se fusionan 50 de los 55 barridos, porque a algunos no les llega una imagen a tiempo, y por eso se etiqueta un 64,8\,\% de los puntos. El híbrido ocupa 1,3\,GB de memoria de la GPU. Al comparar los dos mapas finales, el híbrido apenas cambia los edificios y el suelo, pero pasa de 12 a 186 vóxeles de \emph{persona}: es la mejora en objetos pequeños de la sec.~\ref{sec:hibrido}, ahora medida en 3D.
+
 \textbf{Sin GPU el sistema no funciona en tiempo real}: con B0 hay que reproducir a 0,25$\times$. \textbf{Con la RTX 3070 sí}: con B2 los 60\,s de secuencia se procesan en 70,8\,s, de los que unos 10\,s son el arranque (carga de modelos y espera de suscriptores), y cada barrido se fusiona en cuanto llegan sus imágenes. El porcentaje de puntos etiquetados no cambia con el modelo porque depende de la geometría (qué puntos ve alguna cámara), no de la segmentación.
 
 La GPU no llega a saturarse. Con B2 se segmentan 6 imágenes/s (tres cámaras a 2\,Hz) a 37\,ms cada una, así que la GPU trabaja en ráfagas (entre el 20 y el 65\,\% de uso según \texttt{nvidia-smi}) y la memoria ocupada sube de 1,0\,GB en reposo a 1,9\,GB. Con el híbrido el uso sube al 55--95\,\% y la memoria a 2,7\,GB. El límite es el ritmo de los sensores, no la GPU: se podrían segmentar más imágenes por segundo si hiciera falta.
@@ -385,7 +482,8 @@ La GPU no llega a saturarse. Con B2 se segmentan 6 imágenes/s (tres cámaras a 
 En estos 60\,s hay pocos objetos y el híbrido también sigue el ritmo, pero su coste crece con el número de detecciones, porque SAM~2 se ejecuta sobre cada caja: en una zona con más gente llega a 272\,ms por imagen, más de lo que permite el tiempo real (167\,ms con 6 imágenes/s). Por eso \texttt{run\_docker.sh} reproduce el modo híbrido a 0,5$\times$ por defecto.
 
 \begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_hibrido_cam0.jpg}\caption{\topic{/cam0/semantic\_viz} en modo híbrido: YOLO11 + SAM~2 añaden personas (rojo) sobre SegFormer, pero también manchas de \emph{vehículo} (azul) en el suelo, un error del modelo de fondo.}\end{figure}
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_final.jpg}\caption{Mapa al final de una ejecución en RViz.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_final.jpg}\caption{Mapa al final de una ejecución en RViz (RTX 3060, SegFormer-B2): el patio del claustro en 3D, con las fachadas en naranja y el suelo en morado.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{ros_rviz_arcos.jpg}\caption{Detalle del mapa: los arcos del claustro se reconocen punto a punto, y el suelo y la fachada quedan separados justo en su encuentro.}\end{figure}
 \begin{figure}[H]\centering
 \begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{ros_segmentacion_cam0.jpg}\caption{\topic{/cam0/semantic\_viz}}\end{subfigure}\hfill
 \begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{ros_lidar_proyectado.jpg}\caption{\topic{/semantic\_overlay}}\end{subfigure}
