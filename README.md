@@ -19,11 +19,18 @@ Memoria: [memoria/memoria.pdf](memoria/memoria.pdf) · Guía paso a paso: [docs/
 
 ## Reproducir con un comando
 
+En Linux o en una terminal de WSL2 (no en PowerShell):
+
 ```bash
+git clone https://github.com/JBLOZ/mapa-semantico-3d-ros2.git
+cd mapa-semantico-3d-ros2
+docker image inspect robotica_inteligente_grado:latest >/dev/null && echo "imagen del curso OK"
 ./run_docker.sh
 ```
 
-Construye la imagen, descarga los datos si faltan, procesa 60 s de secuencia y deja el resultado en
+Si la tercera línea falla, falta la imagen del curso (la de la Práctica I): hay que cargarla antes.
+
+`./run_docker.sh` construye la imagen, descarga los datos si faltan, procesa 60 s de secuencia y deja el resultado en
 `outputs/ros_run/` (`semantic_map.ply`, `summary.json`, `trajectory.txt`).
 
 El script detecta la GPU: con GPU usa SegFormer-B2 y reproduce a velocidad real; sin GPU, SegFormer-B0 a 0,25×.
@@ -49,7 +56,11 @@ Tiempos medidos (60 s de secuencia):
 
 `BACKEND` admite `segformer`, `yolo`, `yolo_sam`, `grounded_sam` e `hybrid`.
 
-En [`videos/`](videos/) hay dos grabaciones de `./run_rviz.sh` en una RTX 3060: `ros2_segformer.mp4` (modo por defecto) y `ros2_hibrido.mp4` (`BACKEND=hybrid`).
+## Demostración
+
+La demostración en vivo y la defensa oral se hicieron en el laboratorio. Como registro, en [`videos/`](videos/) hay
+dos grabaciones de `./run_rviz.sh` en una RTX 3060: `ros2_segformer.mp4` (modo por defecto) y `ros2_hibrido.mp4`
+(`BACKEND=hybrid`).
 
 ## Nodos
 
