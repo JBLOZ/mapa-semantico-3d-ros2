@@ -399,7 +399,23 @@ vis = d <= zbuf[zv, zu] * (1 + 0.05) + 0.3      # visible si no hay nada clarame
 \begin{figure}[H]\centering\includegraphics[width=0.75\textwidth]{zbuffer.png}\caption{En rojo, puntos descartados por oclusión: están detrás de otra superficie vista por la cámara.}\label{fig:zbuffer}\end{figure}
 
 \subsection{Fusión y propagación}
-El mapa se divide en vóxeles de 10\,cm. Cada observación vota su clase con peso $w = c/(1+d/10)$, donde $c$ es la confianza 2D y $d$ la distancia en metros: los puntos lejanos, peor resueltos en la imagen, cuentan menos. Si varias cámaras ven el mismo punto gana la observación de mayor peso. La clase final de un vóxel es la más votada y su confianza, la fracción de votos que obtiene. Al guardar, los vóxeles que ninguna cámara vio reciben la clase mayoritaria de sus vecinos etiquetados en un radio de 0,5\,m, con la mitad de confianza.
+\paragraph{Por qué votar.} Una sola observación no basta para decidir la clase de un trozo de pared: la segmentación se equivoca en algunos píxeles, sobre todo en las fronteras entre clases, y un punto proyectado puede caer uno o dos píxeles al lado de donde debería. Pero la misma zona aparece en muchos barridos seguidos, y la plataforma vuelve a pasar por sitios ya recorridos: cada trozo de pared se ve decenas de veces, desde distintas posiciones y con distintas cámaras. Si cada observación aporta un voto, los errores, que son aleatorios, se reparten entre clases distintas, mientras que los aciertos se acumulan siempre en la misma.
+
+\paragraph{Cómo se vota.} El mapa se divide en vóxeles de 10\,cm. Cada punto etiquetado vota por su clase en el vóxel donde cae, con un peso
+\[ w = \frac{c}{1 + d/10}, \]
+donde $c$ es la confianza 2D del píxel (la probabilidad que da el modelo a la clase elegida) y $d$ la distancia del punto a la cámara en metros. Cada vóxel guarda un histograma: para cada clase, la suma de los pesos de sus votos. La clase final es la de mayor suma, y su confianza, la fracción del peso total que se lleva. Una pared vista 30 veces como \emph{edificio} y 3 como \emph{vegetación} acaba como \emph{edificio} con confianza alta; un vóxel en la frontera entre dos clases, con votos repartidos, acaba con confianza baja, y eso se ve en el mapa de confianza (fig.~\ref{fig:conf}). Antes de votar, si varias cámaras ven el mismo punto en un barrido, se queda solo la observación de mayor peso, para que un punto no vote dos veces.
+
+\paragraph{Por qué la distancia resta peso.} Un punto lejano no tiene menos derecho a votar, pero su voto es menos fiable por tres motivos:
+\begin{itemize}
+\item \textbf{Resolución.} Con una focal de unos 698\,px, un píxel cubre $d/698$\,m: 7\,mm a 5\,m, pero 4,3\,cm a 30\,m. A 30\,m un vóxel entero ocupa poco más de dos píxeles, y un objeto pequeño o un borde se reducen a unos pocos píxeles que la red segmenta peor.
+\item \textbf{Errores angulares.} Un error pequeño de calibración, de orientación de la pose o de sincronización entre la imagen y el barrido gira el rayo un ángulo fijo, y el desplazamiento que provoca crece con la distancia. Un error de $0{,}2^\circ$ mueve el punto 1,7\,cm en la imagen a 5\,m, pero 10\,cm a 30\,m: el punto ya puede caer en la clase del vecino.
+\item \textbf{Menos densidad.} El LiDAR también es más disperso lejos, así que hay menos puntos para corregir los errores de cada uno.
+\end{itemize}
+Con el divisor $1 + d/10$ el voto pesa entero junto al sensor, la mitad a 10\,m (la distancia típica a las fachadas del claustro) y una cuarta parte a 30\,m. No se descarta ningún punto: lo que se ve solo de lejos sigue entrando en el mapa, pero en cuanto se ve de cerca, esa observación manda.
+
+\paragraph{Un ejemplo.} Un vóxel de fachada se ve una vez a 4\,m, con clase \emph{edificio} y $c = 0{,}9$, y dos veces a 30\,m, donde un árbol delante y unos píxeles de desajuste hacen que salga \emph{vegetación} con $c = 0{,}8$. Sin peso por distancia, \emph{vegetación} sumaría $1{,}6$ frente a $0{,}9$ y ganaría. Con él, \emph{edificio} suma $0{,}9/1{,}4 = 0{,}64$ y \emph{vegetación} $2 \times 0{,}8/4 = 0{,}40$, y el vóxel queda como \emph{edificio} con confianza $0{,}64/1{,}04 = 0{,}62$: correcto, pero con la duda reflejada.
+
+\paragraph{Propagación.} Al guardar, los vóxeles que ninguna cámara vio (por ejemplo, la parte de arriba de los muros, fuera del campo de visión) reciben la clase mayoritaria de sus vecinos etiquetados en un radio de 0,5\,m, con la mitad de confianza.
 \begin{lstlisting}[style=py,caption={Votación por vóxel (\texttt{fusion.py}, simplificado).}]
 keys = voxel_keys(pts_world, 0.1)          # índice (i, j, k) del vóxel empaquetado en un int64
 # ... se acumulan los pares (vóxel, clase) con su peso y se agrupan ...
@@ -492,7 +508,7 @@ En estos 60\,s hay pocos objetos y el híbrido también sigue el ritmo, pero su 
 
 \subsection{Mapa de la secuencia completa}
 Para ver la secuencia entera se usa el procesado por lotes con GPU. \textbf{A diferencia del sistema ROS~2, esta variante usa las nubes preprocesadas y la trayectoria de referencia del dataset.} Fusiona 583 barridos (16,1 millones de puntos) en 2,76 millones de vóxeles: 1,38 millones etiquetados directamente y 1,32 millones por propagación. La fusión tarda unos 17\,s, con la segmentación ya calculada.
-\begin{figure}[H]\centering\includegraphics[width=\textwidth]{mapa_bev.png}\caption{Mapa completo visto desde arriba (izquierda) y confianza por vóxel (derecha): el claustro y los patios se reconocen por la forma de las fachadas.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{mapa_bev.png}\caption{Mapa completo visto desde arriba (izquierda) y confianza por vóxel (derecha): el claustro y los patios se reconocen por la forma de las fachadas.}\label{fig:conf}\end{figure}
 \begin{figure}[H]\centering\includegraphics[width=\textwidth]{vistas_3d.png}\caption{Vistas 3D del mapa.}\end{figure}
 \begin{figure}[H]\centering\includegraphics[width=\textwidth]{distribucion.png}\caption{Distribución de clases: dominan edificio (69,6\,\%) y suelo (25,9\,\%), coherente con un claustro.}\end{figure}
 
