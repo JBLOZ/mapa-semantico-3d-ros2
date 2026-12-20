@@ -28,7 +28,7 @@ docker image inspect robotica_inteligente_grado:latest >/dev/null && echo "image
 ./run_docker.sh
 ```
 
-Si la tercera línea falla, falta la imagen del curso (la de la Práctica I): hay que cargarla antes.
+Si la tercera línea falla, falta la imagen del curso (la de la Práctica I) y hay que cargarla antes.
 
 `./run_docker.sh` construye la imagen, descarga los datos si faltan, procesa 60 s de secuencia y deja el resultado en
 `outputs/ros_run/` (`semantic_map.ply`, `summary.json`, `trajectory.txt`).
